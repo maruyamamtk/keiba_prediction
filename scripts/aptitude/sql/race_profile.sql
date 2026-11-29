@@ -1,0 +1,90 @@
+/* レース単位の属性と展開指標（Issue #473）
+   出力: aptitude.race_profile（1レース1行・平地のみ・新潟直線1000mは除外）
+
+   - category: 既存 distance_band に揃えた6カテゴリ
+   - コース属性: aptitude.course_master（config/course_master.csv）を venue × 芝ダ × 内外 で結合
+   - inner_outer: BAA から抽出（aptitude.race_inner_outer）。欠損は 競馬場×芝ダ×距離 の最頻値で補完
+   - pace_z / agari_z: 同じ「競馬場×芝ダ×距離×馬場状態グループ」の中で標準化
+       pace_z  (+) = ハイペース（先頭の前半3Fが速い）
+       agari_z (+) = 上がりがかかった（上位3頭の後半3Fが遅い）
+   ⚠ pace_z / agari_z はレース後に確定する値。過去走の集計にだけ使うこと（当該レースの特徴量には使わない）
+   ⚠ 標準化の平均・標準偏差は全期間で計算している（分析用）。TE で使う段階で as-of にするか判断する
+*/
+with ri as (
+  select
+    r.race_id, r.race_date, r.venue_code, r.venue_name, r.course_type, r.distance, r.direction,
+    r.track_condition, r.race_class, r.age_condition, r.num_horses,
+    io.inner_outer as inner_outer_raw
+  from `{project_id}`.raw.race_info r
+  left join `{project_id}`.aptitude.race_inner_outer io using (race_id)
+  where r.course_type in ('turf', 'dirt')
+    and r.venue_code between '01' and '10'
+    and not (r.venue_code = '04' and r.distance = 1000 and r.direction = 'straight')
+  qualify row_number() over (partition by r.race_id order by r.updated_at desc) = 1
+)
+, io_mode as (
+  select venue_code, course_type, distance, inner_outer_raw as inner_outer_mode
+  from ri
+  where inner_outer_raw in ('inner', 'outer')
+  group by 1, 2, 3, 4
+  qualify row_number() over (partition by venue_code, course_type, distance order by count(*) desc) = 1
+)
+, rr as (
+  -- track_condition は race_info では未設定のことがあるため、SEC 側の値を優先する
+  select
+    race_id,
+    any_value(track_condition) as track_condition_sec,
+    any_value(race_pace) as race_pace,
+    any_value(race_pace_index) as race_pace_index,
+    min(if(front_3f_time > 20, front_3f_time, null)) as leader_front_3f,
+    avg(if(finish_position between 1 and 3 and last_3f_time > 20, last_3f_time, null)) as top3_last_3f
+  from `{project_id}`.raw.race_results
+  group by race_id
+)
+, base as (
+  select
+    ri.* except (track_condition, inner_outer_raw),
+    coalesce(rr.track_condition_sec, ri.track_condition) as track_condition,
+    case
+      when coalesce(rr.track_condition_sec, ri.track_condition) like '%不良%' then 'bad'
+      when coalesce(rr.track_condition_sec, ri.track_condition) like '%稍重%' then 'slightly_heavy'
+      when coalesce(rr.track_condition_sec, ri.track_condition) like '%重%' then 'heavy'
+      when coalesce(rr.track_condition_sec, ri.track_condition) like '%良%' then 'good'
+    end as track_cond_group,
+    case
+      when ri.inner_outer_raw in ('inner', 'outer') then ri.inner_outer_raw
+      when ri.inner_outer_raw = 'other' and ri.venue_code = '04' then 'inner'
+      else coalesce(m.inner_outer_mode, 'inner')
+    end as inner_outer,
+    ri.inner_outer_raw is null as inner_outer_imputed,
+    case
+      when ri.course_type = 'turf' and ri.distance < 1400 then 'turf_sprint'
+      when ri.course_type = 'turf' and ri.distance < 1800 then 'turf_mile'
+      when ri.course_type = 'turf' and ri.distance < 2200 then 'turf_intermediate'
+      when ri.course_type = 'turf' then 'turf_long'
+      when ri.course_type = 'dirt' and ri.distance < 1400 then 'dirt_sprint'
+      else 'dirt_middle_long'
+    end as category,
+    rr.race_pace, rr.race_pace_index, rr.leader_front_3f, rr.top3_last_3f
+  from ri
+  left join io_mode m using (venue_code, course_type, distance)
+  left join rr using (race_id)
+)
+, joined as (
+  select
+    b.*,
+    cm.straight_length_m, cm.circumference_m, cm.elevation_diff_m,
+    cm.goal_slope_height_m, cm.goal_slope_class, cm.course_size
+  from base b
+  left join `{project_id}`.aptitude.course_master cm
+    on b.venue_code = cm.venue_code and b.course_type = cm.course_type and b.inner_outer = cm.inner_outer
+)
+select
+  *,
+  -- 標準化（グループ内の件数が30未満なら NULL）
+  if(count(leader_front_3f) over w >= 30,
+     -safe_divide(leader_front_3f - avg(leader_front_3f) over w, stddev(leader_front_3f) over w), null) as pace_z,
+  if(count(top3_last_3f) over w >= 30,
+     safe_divide(top3_last_3f - avg(top3_last_3f) over w, stddev(top3_last_3f) over w), null) as agari_z
+from joined
+window w as (partition by venue_code, course_type, distance, track_cond_group)
