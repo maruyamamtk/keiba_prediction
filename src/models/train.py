@@ -478,6 +478,27 @@ def evaluate_predictions(
     return metrics
 
 
+MARKET_ODDS_COLUMN = "base_odds"
+"""市場ベースラインに使うオッズ列（JRDB基準オッズ・発走前に確定している値）"""
+
+
+def compute_market_metrics(df: pd.DataFrame, groups: list[int]) -> dict | None:
+    """
+    基準オッズの低い順を予測スコアとみなした市場ベースラインの評価指標を返す（Issue #481）
+
+    オッズ欠損の馬は最下位扱い。列がない場合は None。
+    """
+    if MARKET_ODDS_COLUMN not in df.columns:
+        logger.warning(f"{MARKET_ODDS_COLUMN} 列がないため市場ベースラインを計算できません")
+        return None
+    odds = pd.to_numeric(df[MARKET_ODDS_COLUMN], errors="coerce").fillna(1e9)
+    return evaluate_predictions(
+        y_true_positions=df["finish_position"].fillna(0).values.astype(int),
+        y_pred=-odds.to_numpy(dtype=float),
+        groups=groups,
+    )
+
+
 def upload_model_to_gcs(
     project_id: str,
     local_path: str,
@@ -760,6 +781,11 @@ def train_pipeline(
     )
     logger.info(f"{'Test' if test_days > 0 else 'Validation'} metrics (multi-label): {metrics}")
 
+    # 同じ評価期間の市場ベースライン（基準オッズの低い順）。品質ゲートは期間の難易度に
+    # 左右されないよう「モデル − 市場」で判定する（Issue #481）
+    market_metrics = compute_market_metrics(eval_df, groups_eval)
+    logger.info(f"Market baseline metrics (base_odds順): {market_metrics}")
+
     # 5d. 過学習チェック: 最終モデルが実際にフィットしたデータ（in-sample）に対する
     # 指標も計算し、eval（test/valid）との差（overfit_gap）を可視化する。
     # Early Stoppingは過学習の"予防"にはなるが、trainとeval/testの乖離そのものを
@@ -869,6 +895,7 @@ def train_pipeline(
         "eval_source": "test" if test_days > 0 else "valid",
         "train": train_metrics,
         "overfit_gap": overfit_gap,
+        "market": market_metrics,
     }
     ranker.save(model_path, training_period=training_period, metrics=meta_metrics)
 
@@ -899,6 +926,7 @@ def train_pipeline(
         "metrics": metrics,
         "train_metrics": train_metrics,
         "overfit_gap": overfit_gap,
+        "market_metrics": market_metrics,
         "training_period": training_period,
         "calibration_temperature": calibration_temperature,
         "calibration_isotonic_points": len(calibration_isotonic["x_thresholds"]),
@@ -1055,9 +1083,11 @@ def main():
     print(f"校正温度: {result['calibration_temperature']:.4f}")
     print(f"アイソトニック校正: {result['calibration_isotonic_points']}点")
     print(f"\n評価指標:")
+    market = result.get("market_metrics") or {}
     for k in EVAL_KS:
-        print(f"  NDCG@{k}:   {result['metrics'][f'ndcg@{k}']:.4f}")
-        print(f"  Recall@{k}: {result['metrics'][f'recall@{k}']:.4f}")
+        for name, key in ((f"NDCG@{k}", f"ndcg@{k}"), (f"Recall@{k}", f"recall@{k}")):
+            mk = f"  (市場 {market[key]:.4f} / 差 {result['metrics'][key] - market[key]:+.4f})" if key in market else ""
+            print(f"  {name + ':':<10}{result['metrics'][key]:.4f}{mk}")
     print(f"  AUC:      {result['metrics']['auc']:.4f}")
     print(f"  レース数: {result['metrics']['num_races']}")
     print(f"\n過学習チェック（train - {'test' if args.test_days > 0 else 'valid'}、プラスが大きいほど過学習寄り）:")

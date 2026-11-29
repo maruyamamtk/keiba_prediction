@@ -309,6 +309,14 @@ REPORT_METRICS: list[tuple[str, str]] = [
 ]
 """レポートの精度比較表に並べる指標（表示名, metrics のキー）"""
 
+PASS_METRICS: tuple[str, ...] = ("ndcg@5", "recall@5", "auc")
+"""合否判定に使う指標。@5 は誤差が小さく戦略の購入範囲（予測5位以内）とも合う（Issue #481）"""
+
+
+def is_passed(baseline_metrics: dict, new_metrics: dict, threshold: float) -> bool:
+    """新モデルが全判定指標でベースライン − threshold 以上なら合格"""
+    return all(new_metrics[k] >= baseline_metrics[k] - threshold for k in PASS_METRICS)
+
 
 def build_report(
     baseline_metrics: dict,
@@ -334,9 +342,6 @@ def build_report(
         else:
             return "❌ 悪化"
 
-    ndcg_b, ndcg_n = baseline_metrics["ndcg@3"], new_metrics["ndcg@3"]
-    auc_b, auc_n = baseline_metrics["auc"], new_metrics["auc"]
-    rec_b, rec_n = baseline_metrics["recall@3"], new_metrics["recall@3"]
 
     metric_rows = "\n".join(
         f"| **{label}** | {baseline_metrics[key]:.4f} | {new_metrics[key]:.4f} | "
@@ -346,11 +351,7 @@ def build_report(
         if key in baseline_metrics and key in new_metrics
     )
 
-    passed = all([
-        ndcg_n >= ndcg_b - threshold,
-        auc_n >= auc_b - threshold,
-        rec_n >= rec_b - threshold,
-    ])
+    passed = is_passed(baseline_metrics, new_metrics, threshold)
     verdict = "✅ **マージ可（全指標が合格基準を満たす）**" if passed else "❌ **要修正（一部指標が合格基準を下回る）**"
 
     # 既存モデルの学習期間（meta.jsonに記録があれば表示、なければ「不明」）
@@ -391,7 +392,7 @@ def build_report(
 |---|---|---|---|---|
 {metric_rows}
 
-> ※ 着順0（取消・除外等）の馬は評価から除外（Issue #472）。@5 は戦略の購入範囲に合わせた主指標、合否判定は従来どおり NDCG@3 / AUC / Recall@3
+> ※ 着順0（取消・除外等）の馬は評価から除外（Issue #472）。合否判定は NDCG@5 / Recall@5 / AUC（@3 は過去比較用の参考・Issue #481）
 
 ## モデル詳細
 
@@ -527,12 +528,7 @@ def main() -> int:
     logger.info(f"レポートを保存しました: {output_path}")
 
     # 合格基準チェック（終了コードに反映）
-    passed = all([
-        new_metrics["ndcg@3"] >= baseline_metrics["ndcg@3"] - args.threshold,
-        new_metrics["auc"] >= baseline_metrics["auc"] - args.threshold,
-        new_metrics["recall@3"] >= baseline_metrics["recall@3"] - args.threshold,
-    ])
-    return 0 if passed else 1
+    return 0 if is_passed(baseline_metrics, new_metrics, args.threshold) else 1
 
 
 if __name__ == "__main__":

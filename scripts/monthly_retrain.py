@@ -8,7 +8,7 @@
   2. 学習             : src.models.train.train_pipeline(tune=True, test_days=...)
      ├─ train/valid/testの3分割。train+validでハイパラ調整・Early Stopping
      ├─ train+validを結合し、決まったラウンド数固定でリフィット（testには一切触れない）
-     ├─ リフィットモデルをtest（真に未見データ）で評価 → 品質ゲート①: NDCG@3/Recall@3/AUC
+     ├─ リフィットモデルをtest（真に未見データ）で評価 → 品質ゲート①: 市場比NDCG@5/AUC
   3. 戦略再最適化      : scripts/optimize_strategy.py（testの前半・校正済み確率）
   4. ホールドアウト検証: run_full_strategy_backtest_pipeline（testの後半・真に未見）
      ├─ 品質ゲート②   : 回収率が閾値以上か（未満ならデプロイせず停止）
@@ -73,10 +73,14 @@ logging.basicConfig(
 )
 logger = logging.getLogger("monthly_retrain")
 
-# --- 品質ゲート既定値（参考水準 NDCG@3≈0.57 / AUC≈0.81 / Recall@3≈0.51 に安全マージン） ---
+# --- 品質ゲート①既定値（Issue #481） ---
+# NDCG@5 は評価期間の難易度で±0.008ほど動くため、絶対値ではなく同じtest期間の
+# 市場ベースライン（基準オッズ順）との差で判定する。過去モデルの再評価では
+# 正常モデル +0.006〜+0.010（SE≈0.003）、リーク期の不良モデル −0.015〜+0.001。
+# 「市場の並びより悪いモデルは出さない」として下限0.0とする。
+# AUC は正常 0.80〜0.82 / 不良 0.70〜0.74 で分かれるため絶対値のまま。
 DEFAULT_AUC_MIN = 0.78
-DEFAULT_NDCG_MIN = 0.54
-DEFAULT_RECALL_MIN = 0.47
+DEFAULT_NDCG5_VS_MARKET_MIN = 0.0
 DEFAULT_RECOVERY_MIN = 95.0  # ホールドアウト OOS 回収率 (%)
 DEFAULT_HOLDOUT_MIN_BETS = 150  # ホールドアウト賭け数の参考下限（60日分の目安。未達は警告のみ）
 # これを下回る賭け数では回収率が実質ノイズ（数件のまぐれ的中で95%ラインを超えうる）となるため、
@@ -135,6 +139,25 @@ def run_cmd(cmd: list[str], dry_run: bool) -> None:
         fail("コマンド失敗", f"exit={result.returncode}\n{printable}")
 
 
+def evaluate_gate1(metrics: dict, market_metrics: dict | None, args: argparse.Namespace) -> tuple[bool, str]:
+    """品質ゲート①: 市場比NDCG@5とAUCで判定し、(合否, ログ用サマリ) を返す（Issue #481）
+
+    市場ベースラインが計算できなかった場合は判定できないため不合格にする。
+    """
+    if not market_metrics:
+        return False, "市場ベースライン（base_odds順）の指標がないため判定不能"
+    ndcg5_diff = metrics["ndcg@5"] - market_metrics["ndcg@5"]
+    passed = metrics["auc"] >= args.auc_min and ndcg5_diff >= args.ndcg5_vs_market_min
+    summary = (
+        f"NDCG@5={metrics['ndcg@5']:.4f}(市場{market_metrics['ndcg@5']:.4f}, "
+        f"差{ndcg5_diff:+.4f}≥{args.ndcg5_vs_market_min:+}) "
+        f"AUC={metrics['auc']:.4f}(≥{args.auc_min}) "
+        f"[参考] Recall@5={metrics['recall@5']:.4f}(市場{market_metrics['recall@5']:.4f}) "
+        f"NDCG@3={metrics['ndcg@3']:.4f} Recall@3={metrics['recall@3']:.4f}"
+    )
+    return passed, summary
+
+
 def main() -> int:
     load_dotenv(PROJECT_ROOT / ".env")
 
@@ -145,8 +168,12 @@ def main() -> int:
     parser.add_argument("--skip-deploy", action="store_true", help="ゲート②まで検証しデプロイしない")
     parser.add_argument("--n-trials", type=int, default=500, help="戦略最適化のOptuna試行回数")
     parser.add_argument("--auc-min", type=float, default=DEFAULT_AUC_MIN)
-    parser.add_argument("--ndcg-min", type=float, default=DEFAULT_NDCG_MIN)
-    parser.add_argument("--recall-min", type=float, default=DEFAULT_RECALL_MIN)
+    parser.add_argument(
+        "--ndcg5-vs-market-min",
+        type=float,
+        default=DEFAULT_NDCG5_VS_MARKET_MIN,
+        help="ゲート①: NDCG@5(モデル) − NDCG@5(基準オッズ順) の下限",
+    )
     parser.add_argument("--recovery-min", type=float, default=DEFAULT_RECOVERY_MIN)
     parser.add_argument(
         "--min-prob-threshold-floor",
@@ -166,7 +193,9 @@ def main() -> int:
     logger.info("=" * 60)
     logger.info("ローカル月次モデル再学習を開始します")
     logger.info(f"  プロジェクト: {args.project_id}")
-    logger.info(f"  ゲート①: AUC>={args.auc_min} NDCG@3>={args.ndcg_min} Recall@3>={args.recall_min}（test期間で評価）")
+    logger.info(
+        f"  ゲート①: AUC>={args.auc_min} NDCG@5(モデル−市場)>={args.ndcg5_vs_market_min:+}（test期間で評価）"
+    )
     logger.info(f"  ゲート②: 回収率>={args.recovery_min}%（test期間後半のホールドアウト）")
     logger.info(f"  dry_run={args.dry_run} skip_deploy={args.skip_deploy}")
     logger.info("=" * 60)
@@ -239,17 +268,7 @@ def main() -> int:
         )
 
         # --- 品質ゲート①（test期間で評価したリフィットモデルの指標） ---
-        gate1 = (
-            metrics["auc"] >= args.auc_min
-            and metrics["ndcg@3"] >= args.ndcg_min
-            and metrics["recall@3"] >= args.recall_min
-        )
-        summary = (
-            f"AUC={metrics['auc']:.4f}(≥{args.auc_min}) "
-            f"NDCG@3={metrics['ndcg@3']:.4f}(≥{args.ndcg_min}) "
-            f"Recall@3={metrics['recall@3']:.4f}(≥{args.recall_min}) "
-            f"[参考] NDCG@5={metrics['ndcg@5']:.4f} Recall@5={metrics['recall@5']:.4f}"
-        )
+        gate1, summary = evaluate_gate1(metrics, result.get("market_metrics"), args)
         if not gate1:
             fail(
                 "品質ゲート①不合格（モデル劣化）→ デプロイ中止",
