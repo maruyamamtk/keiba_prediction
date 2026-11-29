@@ -91,7 +91,8 @@ def summarize_category(scores: pd.DataFrame, name_col: str, cat: str, neutral: d
         mem = base[base["type_key"] == key].nlargest(12, "n_runs")
         types[key] = {
             "n": int((base["type_key"] == key).sum()),
-            "members": [{"name": r[name_col], "n_runs": int(r["n_runs"])} for _, r in mem.iterrows()],
+            "members": [{"name": r[name_col], "n_runs": int(r["n_runs"]), "type_key": r["type_key"], "type_cands": list(r["type_cands"]),
+                         "type_mids": list(r["type_mids"]), "levels": level_dict(r, AXES)} for _, r in mem.iterrows()],
         }
     major = base.nlargest(N_MAJOR, "n_runs")
     return {
@@ -103,6 +104,9 @@ def summarize_category(scores: pd.DataFrame, name_col: str, cat: str, neutral: d
         "neutral": neutral,
         "types": types,
         "distribution": distribution_by_type(base, AXES),
+        # 照合用（llm_check.py）: そのカテゴリで産駒 MIN_RUNS 走以上の全個体の高低とタイプ
+        "levels_all": {r[name_col]: {"type_key": r["type_key"], "type_cands": list(r["type_cands"]), "levels": level_dict(r, AXES)}
+                       for _, r in base.iterrows()},
         "major": [
             {"name": r[name_col], "n_runs": int(r["n_runs"]), "type_key": r["type_key"], "type_cands": list(r["type_cands"]),
              "type_mids": list(r["type_mids"]), "levels": level_dict(r, AXES), **{a: round(float(r[a]), 2) for a in AXES}}
