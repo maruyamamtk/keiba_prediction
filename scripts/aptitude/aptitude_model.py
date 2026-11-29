@@ -116,8 +116,12 @@ def fit_level(
     prior: pd.DataFrame | np.ndarray,
     sigma2: float,
     prior_key: str | None = None,
+    min_sxx: float = 20.0,
 ) -> pd.DataFrame:
     """1階層ぶんの推定。
+
+    min_sxx: τ² の推定に使うグループの最低情報量（その軸の中心化平方和）。父馬は 20、馬は 1 頭あたりの
+    情報が少ないので小さくする（大きいままだと、芝とダートを両方何十走もした馬しか残らず τ²≈0 になる）。
 
     prior: 全体の傾き（1次元配列）か、prior_key 列をキーにした事前分布の DataFrame。
     prior_key が group_col と違う場合（例: 父馬 → 系統）、対応はデータから取る。
@@ -132,7 +136,7 @@ def fit_level(
         merged = keys_df[[prior_key]].merge(prior[[prior_key] + axes], on=prior_key, how="left")
         beta0 = merged[axes].fillna(0.0).to_numpy()
         keys_df = keys_df[[group_col]]
-    tau2 = estimate_tau2(stats, beta0, sigma2)
+    tau2 = estimate_tau2(stats, beta0, sigma2, min_sxx)
     lam = sigma2 / tau2
     beta, se = shrink(stats, beta0, lam)
     out = keys_df.copy()

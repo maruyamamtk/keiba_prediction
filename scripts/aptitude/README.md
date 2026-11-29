@@ -31,7 +31,8 @@ P=<PROJECT_ID>
 ```bash
 .venv/bin/python scripts/aptitude/run_sql.py --project-id $P --end-date 2026-04-30 entry_residual
 .venv/bin/python scripts/aptitude/cluster_pedigree.py --project-id $P --out-json <出力先>/pedigree_clusters.json
-# レビュー用レポート: report/pedigree_report.html を pedigree_clusters.json と同じ場所に置いて開く
+.venv/bin/python scripts/aptitude/cluster_horses.py --project-id $P --end-date 2026-11-29 --out-json <出力先>/horse_clusters.json
+# レビュー用レポート: report/pedigree_report.html を2つの JSON と同じ場所に置いて開く
 ```
 
 - 物差し: レース後の IDM を馬ごとに中心化（同じ馬の中で条件による変化を見る）。市場との差は、オッズに血統の適性が織り込まれているため信号が弱い

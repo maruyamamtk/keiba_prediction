@@ -99,11 +99,12 @@ def bootstrap_ari(x: np.ndarray, k: int, n_boot: int = 20, seed: int = 0) -> flo
     return float(np.mean(scores))
 
 
-def choose_k(x: np.ndarray) -> tuple[int, list[dict]]:
+def choose_k(x: np.ndarray, min_ari: float | None = None) -> tuple[int, list[dict]]:
     """K=3〜6 の中で BIC 最小の K を選ぶ。安定性（ARI）は参考として記録する。
 
     父馬の適性は連続的に広がっており、どの K でも ARI は 0.3〜0.6 にとどまる（くっきり分かれた型はない）。
-    そのため ARI で K を絞らず、境界のあいまいさは所属確率で示す。
+    そのため父馬では ARI で K を絞らず、境界のあいまいさは所属確率で示す。
+    min_ari を指定すると、ARI がそれ以上の K の中で BIC 最小を選ぶ（馬単位で使う）。
     """
     rows = []
     for k in K_RANGE:
@@ -111,7 +112,8 @@ def choose_k(x: np.ndarray) -> tuple[int, list[dict]]:
             break
         gm = GaussianMixture(k, covariance_type="diag", n_init=5, random_state=0).fit(x)
         rows.append({"k": k, "bic": float(gm.bic(x)), "ari": round(bootstrap_ari(x, k), 3)})
-    return min(rows, key=lambda r: r["bic"])["k"], rows
+    pool = [r for r in rows if min_ari is None or r["ari"] >= min_ari] or rows
+    return min(pool, key=lambda r: r["bic"])["k"], rows
 
 
 def label_cluster(center: dict[str, float]) -> str:

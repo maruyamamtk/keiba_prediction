@@ -3,16 +3,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
-/* Layout: 1カラムの読み物。上に結論、下に「父馬/母父馬 × カテゴリ」で切り替える作業エリア */
+/* Layout: 1カラム。上に結論、タブで「重賞勝ち馬」「父馬・母父馬」を切り替え。どの表もクラスタ番号が先頭 */
 :root {
-  --bg: #f6f7f5;
-  --panel: #ffffff;
-  --ink: #1d2320;
-  --ink-2: #5c6660;
-  --line: #dde2de;
-  --accent: #2f6b4f;
-  --c1: #257de0; --c2: #f47230; --c3: #00b894;
-  --pos: #257de0; --neg: #ec4647; --mid: #efefef;
+  --bg: #f6f7f5; --panel: #ffffff; --ink: #1d2320; --ink-2: #5c6660; --line: #dde2de; --accent: #2f6b4f;
+  --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600;
+  --right: #257de0; --left: #ec4647; --mid: #efefef;
   --warn-bg: #fff4dc; --warn-ink: #7a5200;
   --font-display: "Zen Kaku Gothic New", "Hiragino Sans", "Noto Sans JP", sans-serif;
   --font-body: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif;
@@ -21,17 +16,15 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #161a18; --panel: #1f2421; --ink: #e8ece9; --ink-2: #9aa59f; --line: #333b37; --accent: #7cc4a0;
-    --c1: #338ced; --c2: #e76624; --c3: #00a888;
-    --pos: #338ced; --neg: #eb6263; --mid: #383838;
-    --warn-bg: #3a2f14; --warn-ink: #f3cf7a;
+    --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05;
+    --right: #338ced; --left: #eb6263; --mid: #383838; --warn-bg: #3a2f14; --warn-ink: #f3cf7a;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #161a18; --panel: #1f2421; --ink: #e8ece9; --ink-2: #9aa59f; --line: #333b37; --accent: #7cc4a0;
-  --c1: #338ced; --c2: #e76624; --c3: #00a888;
-  --pos: #338ced; --neg: #eb6263; --mid: #383838;
-  --warn-bg: #3a2f14; --warn-ink: #f3cf7a;
+  --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05;
+  --right: #338ced; --left: #eb6263; --mid: #383838; --warn-bg: #3a2f14; --warn-ink: #f3cf7a;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -40,266 +33,370 @@ body {
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
   padding-block: 32px 64px;
 }
-.wrap { max-width: 1080px; margin: 0 auto; display: grid; gap: 40px; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.wrap { max-width: 1180px; margin: 0 auto; display: grid; gap: 36px; }
 h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; line-height: 1.35; }
-h1 { font-size: 2rem; }
-h2 { font-size: 1.3rem; }
-h3 { font-size: 1.05rem; }
-p { margin: 0; max-width: 68ch; }
-.muted { color: var(--ink-2); }
+h1 { font-size: 2rem; } h2 { font-size: 1.3rem; } h3 { font-size: 1.05rem; }
+p { margin: 0; max-width: 72ch; }
+.muted, .note { color: var(--ink-2); } .note { font-size: .82rem; }
 .eyebrow { font-size: .75rem; letter-spacing: .12em; color: var(--accent); font-weight: 700; }
 .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-header { display: grid; gap: 12px; }
+header, section, .view { display: grid; gap: 16px; min-width: 0; }
+.view { gap: 36px; }
 .facts { display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: .85rem; color: var(--ink-2); }
-section { display: grid; gap: 16px; min-width: 0; }
 .findings { display: grid; gap: 10px; padding: 0; margin: 0; list-style: none; }
-.findings li { display: grid; grid-template-columns: 1.4em 1fr; gap: 8px; max-width: 76ch; }
+.findings li { display: grid; grid-template-columns: 1.4em 1fr; gap: 8px; max-width: 80ch; }
 .findings li::before { content: "—"; color: var(--accent); }
 .review { background: var(--warn-bg); color: var(--warn-ink); border-radius: 8px; padding: 16px 20px; display: grid; gap: 8px; }
 .review ol { margin: 0; padding-left: 1.3em; display: grid; gap: 4px; }
-.controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; position: sticky; top: env(safe-area-inset-top, 0px); background: var(--bg); padding-block: 10px; z-index: 5; border-bottom: 1px solid var(--line); }
-body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; position: sticky; top: env(safe-area-inset-top, 0px); background: var(--bg); padding-block: 10px; z-index: 5; border-bottom: 1px solid var(--line); }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 2px; background: var(--panel); flex-wrap: wrap; }
 .seg button { border: 0; background: transparent; color: var(--ink-2); font: inherit; font-size: .85rem; padding: 4px 12px; border-radius: 999px; cursor: pointer; }
 .seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
-.seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.seg.tabs button { font-size: .95rem; font-weight: 700; padding: 6px 16px; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input[type="search"] { font: inherit; font-size: .85rem; padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--ink); min-width: 0; width: 15em; max-width: 100%; }
+label.check { display: inline-flex; gap: 6px; align-items: center; font-size: .85rem; color: var(--ink-2); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 12px; align-content: start; min-width: 0; }
-.card-head { display: flex; gap: 10px; align-items: baseline; }
-.swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; transform: translateY(1px); }
-.card-head h3 { flex: 1; min-width: 0; }
-.size { font-size: .8rem; color: var(--ink-2); white-space: nowrap; }
-.bars { display: grid; grid-template-columns: 7.5em 1fr 3.2em; gap: 3px 8px; align-items: center; font-size: .78rem; }
-.bars .lab { color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bars .lab.low { opacity: .55; }
+.cl-no { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-display); font-weight: 700; white-space: nowrap; }
+.cl-no .sw { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.card-head { display: grid; gap: 2px; }
+.card-head .cl-no { font-size: 1.05rem; }
+.card-head .size { font-size: .78rem; color: var(--ink-2); }
+.bars { display: grid; grid-template-columns: 4.6em 1fr 4.6em; gap: 2px 6px; align-items: center; font-size: .74rem; }
+.bars .l { text-align: right; color: var(--ink-2); white-space: nowrap; }
+.bars .r { color: var(--ink-2); white-space: nowrap; }
+.bars .on { color: var(--ink); font-weight: 700; }
+.bars .low { opacity: .55; }
 .track { position: relative; height: 12px; background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat; }
 .fill { position: absolute; top: 2px; height: 8px; border-radius: 2px; }
-.bars .v { text-align: right; }
-.members { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .85rem; }
-.members .p { color: var(--ink-2); font-size: .72rem; }
+.sub { font-size: .78rem; color: var(--ink-2); font-weight: 700; letter-spacing: .04em; }
+.list { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: .84rem; }
+.list .p { color: var(--ink-2); font-size: .72rem; }
+.table-scroll { overflow: auto; max-height: 78vh; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.table-scroll.short { max-height: none; }
+table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .8rem; }
+th, td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+th { font-weight: 500; color: var(--ink-2); position: sticky; top: 0; background: var(--panel); z-index: 2; vertical-align: bottom; }
+th.ax { text-align: center; line-height: 1.25; }
+td.first, th.first { position: sticky; left: 0; background: var(--panel); z-index: 1; }
+th.first { z-index: 3; }
+td.n { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+td.ax { text-align: center; font-size: .75rem; }
+td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76rem; }
+.g { display: inline-block; font-family: var(--font-mono); font-size: .68rem; border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; margin-right: 3px; }
+.g.G1 { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.tag { font-size: .68rem; color: var(--ink-2); border: 1px dashed var(--line); border-radius: 3px; padding: 0 4px; margin-left: 4px; }
 .chart-box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; position: relative; min-width: 0; }
 .chart-box svg { display: block; width: 100%; height: auto; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .8rem; color: var(--ink-2); padding: 4px 4px 8px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--bg); font-size: .78rem; padding: 6px 8px; border-radius: 6px; white-space: nowrap; transform: translate(-50%, calc(-100% - 10px)); }
-.table-scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
-table { border-collapse: collapse; width: 100%; font-size: .8rem; }
-th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
-th { font-weight: 500; color: var(--ink-2); position: sticky; top: 0; background: var(--panel); }
-th:first-child, td:first-child { text-align: left; position: sticky; left: 0; background: var(--panel); }
-td.heat { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-.chip { display: inline-flex; align-items: center; gap: 4px; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
-.note { font-size: .82rem; color: var(--ink-2); }
-.err { color: var(--neg); }
+.count { font-size: .8rem; color: var(--ink-2); }
+.err { color: var(--left); }
 @media (prefers-reduced-motion: no-preference) { .fill { transition: width .2s, left .2s; } }
 </style>
 
 <div class="wrap">
   <header>
-    <div class="eyebrow">ISSUE #474 · レビュー用</div>
+    <div class="eyebrow">ISSUE #474 / #475 · レビュー用</div>
     <h1>血統適性マップ</h1>
-    <p class="muted">父馬・母父馬ごとに、産駒が条件によって走りをどう変えるかを8つの軸で測り、似たもの同士を3つのまとまりに分けました。名前は自動で付けた仮のものです。</p>
+    <p class="muted">馬・父馬・母父馬が、条件によって走りをどう変えるかを8つの軸で測り、似たもの同士をクラスタに分けました。クラスタの名前は自動で付けた仮のものです。</p>
     <div class="facts" id="facts"></div>
   </header>
 
   <section>
     <h2>分かったこと</h2>
     <ul class="findings">
-      <li><span><b>物差しはレース後の IDM を、同じ馬の中で比べたもの</b>です。同じ馬がダートで走ると芝よりどれだけ IDM が上がるか、を産駒全体で平均しています。想定オッズとの差でも測りましたが、オッズに血統の適性がすでに織り込まれているため、信号が弱く採用しませんでした。</span></li>
-      <li><span><b>血統で安定して測れるのは、芝ダ・距離・ペース・上がり・成長型</b>です。坂・回り・直線の長さは、産駒を2つに分けて測るとほとんど一致しません（下の「軸の信頼性」）。コース形状への向き不向きは、血統より馬個体の要素が大きいと考えられます。</span></li>
-      <li><span><b>くっきり分かれた「型」はありません。</b>どの K でも、ブートストラップで割り当てが一致する度合い（ARI）は 0.3〜0.6 です。適性は連続的に広がっていて、クラスタはその広がりを区切ったものです。境界付近の父馬は所属確率が低く出ます。</span></li>
+      <li><span><b>物差しはレース後の IDM を、同じ馬の中で比べたものです。</b>例えば「同じ馬がダートで走ると、芝よりどれだけ IDM が上がるか」を見ています。値は平均的な馬（父馬）と比べた IDM の差で、条件が典型的な幅だけ変わったときの差です。</span></li>
+      <li><span><b>馬ごとのタイプは、父馬:母父馬 = 2:1 の血統の値を出発点に、その馬自身の成績で補正しています。</b>出走が少ない馬はほぼ血統どおりになり、走るほど本人の成績が効きます。10走未満の馬には「血統寄り」の印を付けました。</span></li>
+      <li><span><b>馬単位ではクラスタがはっきり分かれます</b>（K=4、安定性 ARI 0.86）。分かれ目は、コース形態（直線の長さ・回り）と距離です。父馬単位では、型は連続的でした（ARI 0.3〜0.6）。</span></li>
+      <li><span><b>血統で安定して測れるのは、芝ダ・距離・ペース・上がり・成長型です。</b>坂・回り・直線の長さは、血統より馬個体で決まる部分が大きいようです。</span></li>
     </ul>
   </section>
 
   <section class="review">
     <h2>見ていただきたいこと</h2>
     <ol>
-      <li>代表の父馬・母父馬の並びが、競馬の実感と合っているか（例: ダートのパワー型、欧州系の持久力型）</li>
-      <li>仮の名前で違和感があるもの。あれば正しい呼び方を教えてください</li>
-      <li>主要な父馬の8軸（下の表）で、明らかにおかしい値があるか</li>
-      <li>カテゴリ別に分ける意味があるか。カテゴリ共通だけで十分なら、TE はそちらで作ります</li>
+      <li>重賞勝ち馬のクラスタ分けが実感と合っているか（例: 東京・新潟が得意な馬、中山・小回りが得意な馬）</li>
+      <li>クラスタの仮の名前に違和感がないか。あれば正しい呼び方を教えてください</li>
+      <li>種牡馬ごとの偏り（下の「種牡馬 × クラスタ」）が実感と合っているか</li>
+      <li>8軸の値で、明らかにおかしい馬がいないか</li>
     </ol>
   </section>
 
   <div class="controls" role="group" aria-label="表示の切り替え">
-    <div class="seg" id="entity-seg" role="group" aria-label="対象"></div>
-    <div class="seg" id="cat-seg" role="group" aria-label="カテゴリ"></div>
+    <div class="seg tabs" id="tab-seg" role="group" aria-label="表示"></div>
+    <div class="seg" id="entity-seg" role="group" aria-label="対象" hidden></div>
+    <div class="seg" id="cat-seg" role="group" aria-label="カテゴリ" hidden></div>
   </div>
 
-  <section>
-    <h2 id="cluster-title">まとまり</h2>
-    <p class="note" id="cluster-note"></p>
-    <div class="cards" id="cards"></div>
-  </section>
+  <!-- 重賞勝ち馬 -->
+  <div class="view" id="view-horse">
+    <section>
+      <h2>重賞勝ち馬のクラスタ</h2>
+      <p class="note" id="h-note"></p>
+      <div class="cards" id="h-cards"></div>
+    </section>
 
-  <section>
-    <h2>2次元の配置</h2>
-    <p class="note" id="pca-note"></p>
-    <div class="chart-box" id="scatter-box">
-      <div class="legend" id="scatter-legend"></div>
-      <svg id="scatter" viewBox="0 0 760 460" role="img" aria-label="主成分分析による配置"></svg>
-      <div class="tip" id="tip" hidden></div>
-    </div>
-  </section>
+    <section>
+      <h2>どの馬がどのクラスタか</h2>
+      <div class="controls" style="position:static;border:0;padding:0">
+        <div class="seg" id="h-cl-seg" role="group" aria-label="クラスタで絞り込み"></div>
+        <input type="search" id="h-q" placeholder="馬名・父・母父で検索" aria-label="馬名・父・母父で検索">
+        <label class="check"><input type="checkbox" id="h-g1"> G1 勝ち馬だけ</label>
+        <span class="count" id="h-count"></span>
+      </div>
+      <div class="table-scroll" id="h-table"></div>
+      <p class="note">並びはクラスタ順、同じクラスタの中は G1 勝ちが多い順です。軸の値は、向きを言葉で示しています（例: 「ダート 1.4」= ダートの方が IDM が 1.4 高い）。差が 0.3 未満のものは「—」です。</p>
+    </section>
 
-  <section>
-    <h2>主要な父馬の8軸</h2>
-    <p class="note">産駒の出走数が多い順に30頭。値は「平均的な父馬と比べた IDM の差」で、条件が典型的な幅（±1σ）だけ変わったときの差です。青 = 軸の右側（例: ダート向き）、赤 = 左側（例: 芝向き）。</p>
-    <div class="table-scroll" id="major-table"></div>
-  </section>
+    <section>
+      <h2>種牡馬 × クラスタ</h2>
+      <p class="note">2020年以降の重賞勝ち馬の頭数です。重賞勝ち馬が多い順に30頭。色の濃さは、その種牡馬の重賞勝ち馬に占める割合です。</p>
+      <div class="table-scroll short" id="h-cross"></div>
+    </section>
 
-  <section>
-    <h2>軸の信頼性と K の選び方</h2>
-    <div class="two">
-      <div class="table-scroll" id="rel-table"></div>
-      <div class="table-scroll" id="k-table"></div>
-    </div>
-    <p class="note">信頼性は、産駒を馬単位で2つに分け、それぞれで推定した値の相関です。1頭の活躍馬だけで傾向が決まっていないかを確かめています。クラスタリングでは各軸をこの値の平方根で重み付けしているので、信頼性の低い軸はまとまりの分け方にほとんど影響しません。K は 3〜6 の中で BIC が最小のものです。</p>
-  </section>
+    <section>
+      <h2>軸の信頼性と K の選び方（馬単位）</h2>
+      <div class="two">
+        <div class="table-scroll short" id="h-rel"></div>
+        <div class="table-scroll short" id="h-k"></div>
+      </div>
+      <p class="note">信頼性は、各馬の出走を交互に2つに分けて推定した値の相関です（30走以上の馬、血統の補正なし）。K は 3〜6 のうち、安定性 0.7 以上の中で BIC が最小のものです。</p>
+    </section>
+  </div>
+
+  <!-- 父馬・母父馬 -->
+  <div class="view" id="view-ped" hidden>
+    <section>
+      <h2 id="p-title">クラスタ</h2>
+      <p class="note" id="p-note"></p>
+      <div class="cards" id="p-cards"></div>
+    </section>
+    <section>
+      <h2>2次元の配置</h2>
+      <p class="note" id="pca-note"></p>
+      <div class="chart-box" id="scatter-box">
+        <div class="legend" id="scatter-legend"></div>
+        <svg id="scatter" viewBox="0 0 760 460" role="img" aria-label="主成分分析による配置"></svg>
+        <div class="tip" id="tip" hidden></div>
+      </div>
+    </section>
+    <section>
+      <h2 id="p-major-title">主要な父馬の8軸</h2>
+      <p class="note">産駒の出走数が多い順に30頭。</p>
+      <div class="table-scroll" id="p-major"></div>
+    </section>
+    <section>
+      <h2>軸の信頼性と K の選び方（父馬・母父馬）</h2>
+      <div class="two">
+        <div class="table-scroll short" id="p-rel"></div>
+        <div class="table-scroll short" id="p-k"></div>
+      </div>
+      <p class="note">信頼性は、産駒を馬単位で2つに分けて推定した値の相関です。K は 3〜6 の中で BIC が最小のものです。</p>
+    </section>
+  </div>
 </div>
 
 <script>
 (() => {
+  // 軸ごとの「左側の言葉 / 右側の言葉」。値が + なら右側、− なら左側が得意
+  const SIDES = {
+    x_growth: ["早熟", "晩成"], x_surface: ["芝", "ダート"], x_distance: ["短距離", "長距離"],
+    x_agari: ["上がり速い", "上がりかかる"], x_pace: ["スロー", "ハイペース"], x_slope: ["平坦", "急坂"],
+    x_left: ["右回り", "左回り"], x_straight: ["小回り", "直線長い"],
+  };
+  const AXES = Object.keys(SIDES);
+  const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)"];
+  const SHAPES = ["circle", "square", "diamond", "triangle"];
   const ENT = { sire: "父馬", broodmare_sire: "母父馬" };
   const CAT_ORDER = ["global", "turf_sprint", "turf_mile", "turf_intermediate", "turf_long", "dirt_sprint", "dirt_middle_long"];
   const CAT_SHORT = { global: "共通", turf_sprint: "芝 短", turf_mile: "芝 マイル", turf_intermediate: "芝 中", turf_long: "芝 長", dirt_sprint: "ダ 短", dirt_middle_long: "ダ 中長" };
-  const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)"];
-  const SHAPES = ["circle", "square", "diamond"];
-  const AX_SHORT = { x_growth: "成長型", x_surface: "芝ダ", x_distance: "距離", x_agari: "上がり", x_pace: "ペース", x_slope: "坂", x_left: "回り", x_straight: "直線長" };
-  const state = { entity: "sire", cat: "global" };
-  let R = null;
+  const NEUTRAL = 0.3;
+  const state = { tab: "horse", entity: "sire", cat: "global", hcl: "all", q: "", g1: false };
+  let P = null, H = null;
 
   const $ = (id) => document.getElementById(id);
-  const fmt = (v, d = 1) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d);
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-  function heatBg(v) {
-    const t = Math.max(-1, Math.min(1, v / 3));
-    const pole = t >= 0 ? "var(--pos)" : "var(--neg)";
-    return `color-mix(in oklab, ${pole} ${Math.round(Math.abs(t) * 70)}%, var(--mid))`;
-  }
   function shape(kind, x, y, r, fill, extra = "") {
     if (kind === "square") return `<rect x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" rx="1.5" fill="${fill}" ${extra}/>`;
     if (kind === "diamond") return `<path d="M${x} ${y - r * 1.25}L${x + r * 1.25} ${y}L${x} ${y + r * 1.25}L${x - r * 1.25} ${y}Z" fill="${fill}" ${extra}/>`;
+    if (kind === "triangle") return `<path d="M${x} ${y - r * 1.2}L${x + r * 1.1} ${y + r * 0.8}L${x - r * 1.1} ${y + r * 0.8}Z" fill="${fill}" ${extra}/>`;
     return `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" ${extra}/>`;
   }
-  function legendSwatch(i) {
-    return `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">${shape(SHAPES[i], 6, 6, 4.5, COLORS[i])}</svg>`;
+  const swatch = (i) => `<svg class="sw" viewBox="0 0 12 12" aria-hidden="true">${shape(SHAPES[i], 6, 6, 4.6, COLORS[i])}</svg>`;
+  const clNo = (i, label) => `<span class="cl-no">${swatch(i)}クラスタ${i + 1}${label ? `<span style="font-weight:500">｜${esc(label)}</span>` : ""}</span>`;
+
+  // 値 → 「ダート 1.4」のような表現と背景色
+  function sideText(a, v) {
+    if (Math.abs(v) < NEUTRAL) return "—";
+    return `${SIDES[a][v > 0 ? 1 : 0]} ${Math.abs(v).toFixed(1)}`;
+  }
+  function sideBg(v) {
+    if (Math.abs(v) < NEUTRAL) return "transparent";
+    const t = Math.min(1, Math.abs(v) / 3);
+    return `color-mix(in oklab, ${v > 0 ? "var(--right)" : "var(--left)"} ${Math.round(12 + t * 50)}%, var(--panel))`;
+  }
+  const axHead = (a) => `<th class="ax">${SIDES[a][0]}<br>⇄ ${SIDES[a][1]}</th>`;
+  const axCell = (a, v) => `<td class="ax" style="background:${sideBg(v)}">${sideText(a, v)}</td>`;
+
+  function profileBars(center, rel) {
+    return `<div class="bars">${AXES.map((a) => {
+      const v = center[a], w = Math.min(50, Math.abs(v) / 3 * 50), left = v >= 0 ? 50 : 50 - w;
+      const low = rel && (rel[a] ?? 0) < 0.2 ? " low" : "";
+      const onL = v <= -NEUTRAL ? " on" : "", onR = v >= NEUTRAL ? " on" : "";
+      return `<span class="l${onL}${low}">${SIDES[a][0]}</span>
+        <span class="track" title="${esc(sideText(a, v))}"><span class="fill" style="left:${left}%;width:${w}%;background:${v >= 0 ? "var(--right)" : "var(--left)"}"></span></span>
+        <span class="r${onR}${low}">${SIDES[a][1]}</span>`;
+    }).join("")}</div>`;
   }
 
-  function buildSeg(el, items, key) {
+  function buildSeg(el, items, key, onChange) {
     el.innerHTML = items.map(([v, label]) => `<button type="button" data-v="${v}" aria-pressed="${state[key] === v}">${label}</button>`).join("");
     el.addEventListener("click", (e) => {
       const b = e.target.closest("button"); if (!b) return;
       state[key] = b.dataset.v;
       el.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.v === state[key]));
-      render();
+      onChange();
     });
   }
 
-  function render() {
-    const ent = R.entities[state.entity];
-    const s = ent.categories[state.cat];
-    const rel = ent.reliability.global;
-    const name = ENT[state.entity];
-    $("cluster-title").textContent = `${name} · ${s.category_label}のまとまり`;
-    const ari = s.k_table.find((r) => r.k === s.k)?.ari ?? 0;
-    $("cluster-note").textContent = `${s.category === "global" ? "全カテゴリの出走" : "このカテゴリの出走"}が ${s.min_runs} 走以上の${name} ${s.n_fit} 頭で学習（全 ${s.n_all} 頭に割り当て）。K=${s.k}、安定性 ARI ${ari.toFixed(2)}。棒は各まとまりの出走数加重平均（IDM の差）。薄い軸名は信頼性 0.2 未満。`;
+  // ---------- 重賞勝ち馬 ----------
+  function g1count(h) { return h.wins.filter((w) => w.grade === "G1").length; }
+  function winsHtml(h) {
+    return h.wins.slice(0, 3).map((w) => `<span><span class="g ${w.grade}">${w.grade}</span>${esc(w.name)}<span class="note"> ${w.date.slice(0, 4)}</span></span>`).join("、 ") + (h.wins.length > 3 ? ` 他${h.wins.length - 3}` : "");
+  }
 
-    $("cards").innerHTML = s.clusters.map((c, i) => {
-      const bars = R.axes.map((a) => {
-        const v = c.center_idm[a]; const w = Math.min(50, Math.abs(v) / 3 * 50);
-        const left = v >= 0 ? 50 : 50 - w;
-        const low = (rel[a] ?? 0) < 0.2 ? " low" : "";
-        const side = R.axis_labels[a][v >= 0 ? 1 : 0];
-        return `<span class="lab${low}" title="${esc(R.axis_units[a])}">${AX_SHORT[a]}</span>
-          <span class="track" title="${esc(side)} ${fmt(v)}"><span class="fill" style="left:${left}%;width:${w}%;background:${v >= 0 ? "var(--pos)" : "var(--neg)"}"></span></span>
-          <span class="v num">${fmt(v)}</span>`;
-      }).join("");
-      const mem = c.members.slice(0, 10).map((m) => `<li>${esc(m.name)} <span class="p num">${Math.round(m.prob * 100)}%</span></li>`).join("");
+  function renderHorseStatic() {
+    const ari = H.k_table.find((r) => r.k === H.k)?.ari ?? 0;
+    $("h-note").textContent = `15走以上の馬 ${H.n_fit.toLocaleString()} 頭でクラスタを学習し、2020年以降の重賞勝ち馬 ${H.horses.length} 頭を割り当てました。K=${H.k}、安定性 ARI ${ari.toFixed(2)}。棒はクラスタ全体（15走以上の馬）の平均で、色の付いた側が得意な向きです。`;
+    $("h-cards").innerHTML = H.clusters.map((c, i) => {
+      const g1 = H.horses.filter((h) => h.cluster === i && g1count(h) > 0).sort((a, b) => g1count(b) - g1count(a) || b.n_runs - a.n_runs).slice(0, 10);
       return `<article class="card">
-        <div class="card-head">${legendSwatch(i)}<h3>${esc(c.label)}</h3><span class="size num">${c.size}頭 · ${c.n_runs.toLocaleString()}走</span></div>
-        <div class="bars">${bars}</div>
-        <ul class="members" aria-label="代表">${mem}</ul>
+        <div class="card-head">${clNo(i)}<h3>${esc(c.label)}</h3><span class="size num">全体 ${c.size_all.toLocaleString()}頭 · 重賞勝ち馬 ${c.size_graded}頭</span></div>
+        ${profileBars(c.center_idm, H.reliability)}
+        <div class="sub">重賞勝ち馬の多い種牡馬</div>
+        <ul class="list">${c.top_sires.slice(0, 6).map((s) => `<li>${esc(s.name)} <span class="p num">${s.n}/${s.of}頭</span></li>`).join("")}</ul>
+        <div class="sub">主な G1 勝ち馬</div>
+        <ul class="list">${g1.map((h) => `<li>${esc(h.name)}</li>`).join("") || '<li class="note">なし</li>'}</ul>
       </article>`;
     }).join("");
 
-    renderScatter(s);
-    renderMajor(s, name);
-    renderRel();
-    $("k-table").innerHTML = `<table><thead><tr><th>K</th><th>BIC</th><th>安定性 ARI</th></tr></thead><tbody>${
-      s.k_table.map((r) => `<tr><td>${r.k}${r.k === s.k ? "（採用）" : ""}</td><td class="num">${Math.round(r.bic).toLocaleString()}</td><td class="num">${r.ari.toFixed(2)}</td></tr>`).join("")
+    buildSeg($("h-cl-seg"), [["all", "すべて"], ...H.clusters.map((c, i) => [String(i), `クラスタ${i + 1}`])], "hcl", renderHorseTable);
+    $("h-q").addEventListener("input", (e) => { state.q = e.target.value.trim(); renderHorseTable(); });
+    $("h-g1").addEventListener("change", (e) => { state.g1 = e.target.checked; renderHorseTable(); });
+
+    // 種牡馬 × クラスタ
+    const k = H.k;
+    $("h-cross").innerHTML = `<table><thead><tr><th class="first">種牡馬</th><th>重賞勝ち馬</th>${H.clusters.map((c, i) => `<th>${clNo(i)}</th>`).join("")}</tr></thead><tbody>${
+      H.sire_crosstab.map((r) => `<tr><td class="first">${esc(r.sire)}</td><td class="n">${r.total}</td>${r.counts.map((n, i) => {
+        const share = n / r.total;
+        return `<td class="n" style="background:color-mix(in oklab, ${COLORS[i]} ${Math.round(share * 60)}%, var(--panel))">${n || ""}${n ? `<span class="note"> ${Math.round(share * 100)}%</span>` : ""}</td>`;
+      }).join("")}</tr>`).join("")
     }</tbody></table>`;
+
+    $("h-rel").innerHTML = relTable([["馬", H.reliability]]);
+    $("h-k").innerHTML = kTable(H.k_table, H.k);
+  }
+
+  function renderHorseTable() {
+    const q = state.q.toLowerCase();
+    const rows = H.horses
+      .filter((h) => state.hcl === "all" || h.cluster === +state.hcl)
+      .filter((h) => !state.g1 || g1count(h) > 0)
+      .filter((h) => !q || [h.name, h.sire, h.bms].some((s) => String(s ?? "").toLowerCase().includes(q)))
+      .sort((a, b) => a.cluster - b.cluster || g1count(b) - g1count(a) || b.wins.length - a.wins.length || a.name.localeCompare(b.name, "ja"));
+    $("h-count").textContent = `${rows.length} 頭`;
+    const head = `<tr><th class="first">クラスタ</th><th>所属確率</th><th>馬名</th><th>父</th><th>母父</th><th>主な重賞勝ち</th><th>出走</th>${AXES.map(axHead).join("")}</tr>`;
+    const body = rows.map((h) => `<tr>
+      <td class="first">${clNo(h.cluster)}</td>
+      <td class="n">${Math.round(h.prob * 100)}%</td>
+      <td><b>${esc(h.name)}</b>${h.n_runs < 10 ? '<span class="tag" title="出走が少なく、ほぼ血統の値">血統寄り</span>' : ""}</td>
+      <td>${esc(h.sire)}</td><td>${esc(h.bms)}</td>
+      <td class="wins">${winsHtml(h)}</td>
+      <td class="n">${h.n_runs}</td>
+      ${AXES.map((a) => axCell(a, h[a])).join("")}</tr>`).join("");
+    $("h-table").innerHTML = `<table><thead>${head}</thead><tbody>${body || `<tr><td colspan="${7 + AXES.length}" class="note">条件に合う馬はいません。検索語かクラスタの絞り込みを変えてください。</td></tr>`}</tbody></table>`;
+  }
+
+  // ---------- 父馬・母父馬 ----------
+  function relTable(cols) {
+    return `<table><thead><tr><th>軸</th>${cols.map(([n]) => `<th>${n}</th>`).join("")}</tr></thead><tbody>${AXES.map((a) => `<tr><td>${SIDES[a][0]} ⇄ ${SIDES[a][1]}</td>${cols.map(([, r]) => {
+      const v = r[a]; return `<td class="n" style="${v < 0.2 ? "color:var(--ink-2)" : "font-weight:500"}">${v.toFixed(2)}</td>`;
+    }).join("")}</tr>`).join("")}</tbody></table>`;
+  }
+  function kTable(rows, k) {
+    return `<table><thead><tr><th>K</th><th>BIC</th><th>安定性 ARI</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${r.k}${r.k === k ? "（採用）" : ""}</td><td class="n">${Math.round(r.bic).toLocaleString()}</td><td class="n">${r.ari.toFixed(2)}</td></tr>`).join("")}</tbody></table>`;
+  }
+
+  function renderPed() {
+    const ent = P.entities[state.entity], s = ent.categories[state.cat], rel = ent.reliability.global, name = ENT[state.entity];
+    $("p-title").textContent = `${name} · ${s.category_label}のクラスタ`;
+    const ari = s.k_table.find((r) => r.k === s.k)?.ari ?? 0;
+    $("p-note").textContent = `${s.category === "global" ? "全カテゴリの出走" : "このカテゴリの出走"}が ${s.min_runs} 走以上の${name} ${s.n_fit} 頭で学習。K=${s.k}、安定性 ARI ${ari.toFixed(2)}。薄い文字の軸は信頼性 0.2 未満。`;
+    $("p-cards").innerHTML = s.clusters.map((c, i) => `<article class="card">
+      <div class="card-head">${clNo(i)}<h3>${esc(c.label)}</h3><span class="size num">${c.size}頭 · 産駒 ${c.n_runs.toLocaleString()}走</span></div>
+      ${profileBars(c.center_idm, rel)}
+      <div class="sub">代表</div>
+      <ul class="list">${c.members.slice(0, 10).map((m) => `<li>${esc(m.name)} <span class="p num">${Math.round(m.prob * 100)}%</span></li>`).join("")}</ul>
+    </article>`).join("");
+    renderScatter(s);
+    $("p-major-title").textContent = `主要な${name}の8軸`;
+    const major = [...s.major].sort((a, b) => a.cluster - b.cluster || b.n_runs - a.n_runs);
+    $("p-major").innerHTML = `<table><thead><tr><th class="first">クラスタ</th><th>所属確率</th><th>${name}</th><th>産駒の出走</th>${AXES.map(axHead).join("")}</tr></thead><tbody>${
+      major.map((r) => `<tr><td class="first">${clNo(r.cluster)}</td><td class="n">${Math.round(r.prob * 100)}%</td><td><b>${esc(r.name)}</b></td><td class="n">${r.n_runs.toLocaleString()}</td>${AXES.map((a) => axCell(a, r[a])).join("")}</tr>`).join("")
+    }</tbody></table>`;
+    $("p-rel").innerHTML = relTable([["父馬", P.entities.sire.reliability.global], ["母父馬", P.entities.broodmare_sire.reliability.global]]);
+    $("p-k").innerHTML = kTable(s.k_table, s.k);
   }
 
   function renderScatter(s) {
-    const pts = s.pca.points;
-    const W = 760, H = 460, m = { l: 40, r: 16, t: 12, b: 36 };
+    const pts = s.pca.points, W = 760, H2 = 460, m = { l: 40, r: 16, t: 14, b: 36 };
     const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
     const pad = (lo, hi) => { const d = (hi - lo) * 0.06 || 1; return [lo - d, hi + d]; };
     const [x0, x1] = pad(Math.min(...xs), Math.max(...xs)), [y0, y1] = pad(Math.min(...ys), Math.max(...ys));
-    const sx = (v) => m.l + (v - x0) / (x1 - x0) * (W - m.l - m.r);
-    const sy = (v) => H - m.b - (v - y0) / (y1 - y0) * (H - m.t - m.b);
-    const top = (load) => Object.entries(load).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 2)
-      .map(([a, v]) => `${AX_SHORT[a]}${v > 0 ? "+" : "−"}`).join("・");
+    const sx = (v) => m.l + (v - x0) / (x1 - x0) * (W - m.l - m.r), sy = (v) => H2 - m.b - (v - y0) / (y1 - y0) * (H2 - m.t - m.b);
+    const dir = (load) => Object.entries(load).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 2).map(([a, v]) => SIDES[a][v > 0 ? 1 : 0]).join("・");
     const [l1, l2] = s.pca.loadings;
-    $("pca-note").textContent = `${s.n_fit} 頭をクラスタリングと同じ空間から2次元に落としました（説明できる分散 ${Math.round(s.pca.ratio[0] * 100)}% + ${Math.round(s.pca.ratio[1] * 100)}%）。横軸は主に ${top(l1)}、縦軸は主に ${top(l2)} の向き。点の大きさは出走数。名前は出走数の多い15頭。`;
-    const rmax = Math.max(...pts.map((p) => p.n_runs));
-    const rad = (n) => 3 + 5 * Math.sqrt(n / rmax);
-    const labeled = new Set([...pts].sort((a, b) => b.n_runs - a.n_runs).slice(0, 15).map((p) => p.name));
-    let g = `<line x1="${m.l}" x2="${W - m.r}" y1="${sy(0)}" y2="${sy(0)}" stroke="var(--line)"/><line y1="${m.t}" y2="${H - m.b}" x1="${sx(0)}" x2="${sx(0)}" stroke="var(--line)"/>`;
-    g += `<text x="${W - m.r}" y="${H - 10}" text-anchor="end" font-size="11" fill="var(--ink-2)">第1主成分（${top(l1)}）→</text>`;
-    g += `<text x="${m.l}" y="${m.t + 10}" font-size="11" fill="var(--ink-2)">↑ 第2主成分（${top(l2)}）</text>`;
-    const sorted = [...pts].sort((a, b) => b.n_runs - a.n_runs);
-    sorted.forEach((p, i) => {
-      g += shape(SHAPES[p.cluster], sx(p.x), sy(p.y), rad(p.n_runs), COLORS[p.cluster],
-        `stroke="var(--panel)" stroke-width="1.5" fill-opacity="${0.45 + 0.55 * p.prob}" data-i="${pts.indexOf(p)}"`);
-    });
-    sorted.filter((p) => labeled.has(p.name)).forEach((p) => {
-      g += `<text x="${sx(p.x) + rad(p.n_runs) + 3}" y="${sy(p.y) + 4}" font-size="11" fill="var(--ink)" pointer-events="none">${esc(p.name)}</text>`;
-    });
-    // 当たり判定は点より大きい透明の円
+    $("pca-note").textContent = `クラスタリングと同じ空間を2次元に落としました（説明できる分散 ${Math.round(s.pca.ratio[0] * 100)}% + ${Math.round(s.pca.ratio[1] * 100)}%）。右に行くほど主に「${dir(l1)}」、上に行くほど主に「${dir(l2)}」。点の大きさは産駒の出走数で、名前は出走数の多い15頭です。`;
+    const rmax = Math.max(...pts.map((p) => p.n_runs)), rad = (n) => 3 + 5 * Math.sqrt(n / rmax);
+    const sorted = [...pts].sort((a, b) => b.n_runs - a.n_runs), labeled = new Set(sorted.slice(0, 15).map((p) => p.name));
+    let g = `<line x1="${m.l}" x2="${W - m.r}" y1="${sy(0)}" y2="${sy(0)}" stroke="var(--line)"/><line y1="${m.t}" y2="${H2 - m.b}" x1="${sx(0)}" x2="${sx(0)}" stroke="var(--line)"/>`;
+    g += `<text x="${W - m.r}" y="${H2 - 10}" text-anchor="end" font-size="11" fill="var(--ink-2)">${esc(dir(l1))} →</text><text x="${m.l}" y="${m.t + 8}" font-size="11" fill="var(--ink-2)">↑ ${esc(dir(l2))}</text>`;
+    sorted.forEach((p) => { g += shape(SHAPES[p.cluster], sx(p.x), sy(p.y), rad(p.n_runs), COLORS[p.cluster], `stroke="var(--panel)" stroke-width="1.5" fill-opacity="${0.45 + 0.55 * p.prob}"`); });
+    sorted.filter((p) => labeled.has(p.name)).forEach((p) => { g += `<text x="${sx(p.x) + rad(p.n_runs) + 3}" y="${sy(p.y) + 4}" font-size="11" fill="var(--ink)" pointer-events="none">${esc(p.name)}</text>`; });
     pts.forEach((p, i) => { g += `<circle cx="${sx(p.x)}" cy="${sy(p.y)}" r="${rad(p.n_runs) + 5}" fill="transparent" data-i="${i}"/>`; });
     const svg = $("scatter"); svg.innerHTML = g;
-    $("scatter-legend").innerHTML = s.clusters.map((c, i) => `<span>${legendSwatch(i)}${esc(c.label)}</span>`).join("") + `<span>薄い点 = 所属確率が低い</span>`;
+    $("scatter-legend").innerHTML = s.clusters.map((c, i) => `<span>${swatch(i)}クラスタ${i + 1}｜${esc(c.label)}</span>`).join("") + `<span>薄い点 = 所属確率が低い</span>`;
     const tip = $("tip"), box = $("scatter-box");
     svg.onmousemove = (e) => {
       const t = e.target.closest("[data-i]"); if (!t) { tip.hidden = true; return; }
-      const p = pts[+t.dataset.i];
-      const br = box.getBoundingClientRect(), sr = svg.getBoundingClientRect();
-      tip.innerHTML = `<b>${esc(p.name)}</b> · ${esc(s.clusters[p.cluster].label)} ${Math.round(p.prob * 100)}% · ${p.n_runs.toLocaleString()}走`;
-      tip.style.left = `${sx(p.x) / W * sr.width + sr.left - br.left}px`;
-      tip.style.top = `${sy(p.y) / H * sr.height + sr.top - br.top}px`;
-      tip.hidden = false;
+      const p = pts[+t.dataset.i], br = box.getBoundingClientRect(), sr = svg.getBoundingClientRect();
+      tip.innerHTML = `クラスタ${p.cluster + 1} · <b>${esc(p.name)}</b> · ${Math.round(p.prob * 100)}% · ${p.n_runs.toLocaleString()}走`;
+      tip.style.left = `${sx(p.x) / W * sr.width + sr.left - br.left}px`; tip.style.top = `${sy(p.y) / H2 * sr.height + sr.top - br.top}px`; tip.hidden = false;
     };
     svg.onmouseleave = () => { tip.hidden = true; };
   }
 
-  function renderMajor(s, name) {
-    const head = `<tr><th>${name}</th><th>出走</th><th>まとまり</th>${R.axes.map((a) => `<th title="${esc(R.axis_labels[a][0])} ← → ${esc(R.axis_labels[a][1])}">${AX_SHORT[a]}</th>`).join("")}</tr>`;
-    const rows = s.major.map((r) => `<tr><td>${esc(r.name)}</td><td class="num">${r.n_runs.toLocaleString()}</td>
-      <td><span class="chip">${legendSwatch(r.cluster)}${Math.round(r.prob * 100)}%</span></td>
-      ${R.axes.map((a) => `<td class="heat" style="background:${heatBg(r[a])}">${fmt(r[a])}</td>`).join("")}</tr>`).join("");
-    $("major-table").innerHTML = `<table><thead>${head}</thead><tbody>${rows}</tbody></table>`;
+  function showTab() {
+    const horse = state.tab === "horse";
+    $("view-horse").hidden = !horse; $("view-ped").hidden = horse;
+    $("entity-seg").hidden = horse; $("cat-seg").hidden = horse;
+    if (!horse) renderPed();
   }
 
-  function renderRel() {
-    const head = `<tr><th>軸（左 ← → 右）</th><th>父馬</th><th>母父馬</th></tr>`;
-    const rows = R.axes.map((a) => {
-      const v = (e) => R.entities[e].reliability.global[a];
-      const cell = (x) => `<td class="num" style="${x < 0.2 ? "color:var(--ink-2)" : "font-weight:500"}">${x.toFixed(2)}</td>`;
-      return `<tr><td>${AX_SHORT[a]}（${esc(R.axis_labels[a][0])} ← → ${esc(R.axis_labels[a][1])}）</td>${cell(v("sire"))}${cell(v("broodmare_sire"))}</tr>`;
-    }).join("");
-    $("rel-table").innerHTML = `<table><thead>${head}</thead><tbody>${rows}</tbody></table>`;
-  }
-
-  fetch("pedigree_clusters.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((data) => {
-    R = data;
-    $("facts").innerHTML = `<span>集計期間 <span class="num">${R.data_range[0]} 〜 ${R.data_range[1]}</span></span><span>出走 <span class="num">${R.n_entries.toLocaleString()}</span> 件</span><span>平地・新馬戦を含む・障害と新潟直線1000mを除く</span>`;
-    buildSeg($("entity-seg"), Object.entries(ENT), "entity");
-    buildSeg($("cat-seg"), CAT_ORDER.map((c) => [c, CAT_SHORT[c]]), "cat");
-    render();
-  }).catch((e) => { $("cards").innerHTML = `<p class="err">データを読み込めませんでした（${esc(e.message)}）。ページを再読み込みしてください。</p>`; });
+  const get = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.json(); });
+  Promise.all([get("horse_clusters.json"), get("pedigree_clusters.json")]).then(([h, p]) => {
+    H = h; P = p;
+    $("facts").innerHTML = `<span>集計期間 <span class="num">${P.data_range[0]} 〜 ${H.end_date}</span>（父馬・母父馬タブは 〜${P.data_range[1]}）</span><span>重賞勝ち馬 <span class="num">${H.since.slice(0, 4)}</span>年以降・平地 G1〜G3</span><span>障害と新潟直線1000mを除く</span>`;
+    buildSeg($("tab-seg"), [["horse", "重賞勝ち馬"], ["ped", "父馬・母父馬"]], "tab", showTab);
+    buildSeg($("entity-seg"), Object.entries(ENT), "entity", renderPed);
+    buildSeg($("cat-seg"), CAT_ORDER.map((c) => [c, CAT_SHORT[c]]), "cat", renderPed);
+    renderHorseStatic(); renderHorseTable(); showTab();
+  }).catch((e) => { $("h-cards").innerHTML = `<p class="err">データを読み込めませんでした（${esc(e.message)}）。ページを再読み込みしてください。</p>`; });
 })();
 </script>
