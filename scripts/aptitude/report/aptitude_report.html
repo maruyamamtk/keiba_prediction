@@ -1,0 +1,385 @@
+<title>血統適性マップ</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: 1カラム。上に結論、タブで「重賞勝ち馬」「父馬・母父馬」を切り替え。どの表もレース展開タイプが先頭 */
+:root {
+  --bg: #f6f7f5; --panel: #ffffff; --ink: #1d2320; --ink-2: #5c6660; --line: #dde2de; --accent: #2f6b4f;
+  --right: #257de0; --left: #ec4647; --mid: #efefef;
+  --warn-bg: #fff4dc; --warn-ink: #7a5200;
+  --font-display: "Zen Kaku Gothic New", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  --font-body: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161a18; --panel: #1f2421; --ink: #e8ece9; --ink-2: #9aa59f; --line: #333b37; --accent: #7cc4a0;
+    --right: #338ced; --left: #eb6263; --mid: #383838; --warn-bg: #3a2f14; --warn-ink: #f3cf7a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #161a18; --panel: #1f2421; --ink: #e8ece9; --ink-2: #9aa59f; --line: #333b37; --accent: #7cc4a0;
+  --right: #338ced; --left: #eb6263; --mid: #383838; --warn-bg: #3a2f14; --warn-ink: #f3cf7a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.7;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 32px 64px;
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.wrap { max-width: 1180px; margin: 0 auto; display: grid; gap: 36px; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; line-height: 1.35; }
+h1 { font-size: 2rem; } h2 { font-size: 1.3rem; }
+p { margin: 0; max-width: 76ch; }
+.muted, .note { color: var(--ink-2); } .note { font-size: .82rem; }
+.eyebrow { font-size: .75rem; letter-spacing: .12em; color: var(--accent); font-weight: 700; }
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+header, section, .view { display: grid; gap: 16px; min-width: 0; }
+.view { gap: 36px; }
+.facts { display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: .85rem; color: var(--ink-2); }
+.findings { display: grid; gap: 10px; padding: 0; margin: 0; list-style: none; }
+.findings li { display: grid; grid-template-columns: 1.4em 1fr; gap: 8px; max-width: 84ch; }
+.findings li::before { content: "—"; color: var(--accent); }
+.review { background: var(--warn-bg); color: var(--warn-ink); border-radius: 8px; padding: 16px 20px; display: grid; gap: 8px; }
+.review ol { margin: 0; padding-left: 1.3em; display: grid; gap: 4px; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; position: sticky; top: env(safe-area-inset-top, 0px); background: var(--bg); padding-block: 10px; z-index: 5; border-bottom: 1px solid var(--line); }
+.inline-controls { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 2px; background: var(--panel); flex-wrap: wrap; }
+.seg button { border: 0; background: transparent; color: var(--ink-2); font: inherit; font-size: .85rem; padding: 4px 12px; border-radius: 999px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.seg.tabs button { font-size: .95rem; font-weight: 700; padding: 6px 16px; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input[type="search"] { font: inherit; font-size: .85rem; padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--ink); min-width: 0; width: 15em; max-width: 100%; }
+label.check { display: inline-flex; gap: 6px; align-items: center; font-size: .85rem; color: var(--ink-2); }
+.table-scroll { overflow: auto; max-height: 78vh; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.table-scroll.short { max-height: none; }
+table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .8rem; }
+th, td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+th { font-weight: 500; color: var(--ink-2); position: sticky; top: 0; background: var(--panel); z-index: 2; vertical-align: bottom; }
+th.ax { text-align: center; line-height: 1.25; }
+td.first, th.first { position: sticky; left: 0; background: var(--panel); z-index: 1; }
+th.first { z-index: 3; }
+td.n { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+td.ax { text-align: center; font-size: .75rem; }
+td.wrap { white-space: normal; min-width: 14em; max-width: 26em; font-size: .76rem; }
+.g { display: inline-block; font-family: var(--font-mono); font-size: .68rem; border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; margin-right: 3px; }
+.g.G1 { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.tag { font-size: .68rem; color: var(--ink-2); border: 1px dashed var(--line); border-radius: 3px; padding: 0 4px; margin-left: 4px; }
+.type-chip { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.type-chip .no { font-family: var(--font-mono); font-weight: 700; border: 1px solid var(--ink); border-radius: 4px; padding: 0 4px; font-size: .72rem; }
+.type-chip.mid .no { border-style: dashed; border-color: var(--ink-2); color: var(--ink-2); }
+.type-chip .nm { font-size: .76rem; }
+.type-chip.mid .nm { color: var(--ink-2); }
+tr.type-row { cursor: pointer; }
+tr.type-row:hover td, tr.type-row[aria-selected="true"] td { background: color-mix(in oklab, var(--accent) 12%, var(--panel)); }
+.dist-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 12px; }
+.dist { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
+.dist-head b { font-family: var(--font-display); font-size: .92rem; }
+.dist svg { display: block; width: 100%; height: auto; }
+.dist-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: .76rem; color: var(--ink-2); align-items: center; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.count { font-size: .8rem; color: var(--ink-2); }
+.err { color: var(--left); }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">ISSUE #474 / #475 · レビュー用</div>
+    <h1>血統適性マップ</h1>
+    <p class="muted">馬・父馬・母父馬が、レース条件によって走りをどう変えるかを9つの軸で測り、軸ごとの高低と「レース展開タイプ」にまとめました。#476 の Target Encoding のキーに使います。</p>
+    <div class="facts" id="facts"></div>
+  </header>
+
+  <section>
+    <h2>このレポートの見方</h2>
+    <ul class="findings">
+      <li><span><b>9つの軸</b>は、成長型・芝ダ・距離と、6つのレース条件（上がり・ラップの形・全体時計・坂・回り・直線の長さ）です。値は「平均的な馬（父馬）と比べた出来の差」で、条件が典型的な幅だけ変わったときの差です。</span></li>
+      <li><span><b>高低</b>は各軸を「低 / 中間 / 高」に分けたもので、表では中間を「—」、それ以外を「得意な側の言葉＋値」（例: 「急坂 2.1」）で示します。中間の閾値は、馬は「同じ馬の中での出来のばらつきの3%」、父馬・母父馬は「そのカテゴリの父馬どうしの値のばらつきの0.25倍」（軸ごと）です。</span></li>
+      <li><span><b>レース展開タイプ</b>は、上がり・ラップの形・全体時計の高低の組み合わせで決まる8タイプです。中間の軸が1つなら「2タイプの境目」、2つ以上なら「はっきりしない」です。</span></li>
+      <li><span><b>レース条件の軸の作り方</b>: 上がり＝上位3頭の上がり3F（芝ダ×距離×クラス帯の平均と比べる）、ラップの形＝レースの後半3F − 前半3F（競馬場×芝ダ×距離×クラス帯）、全体時計＝勝ち時計（芝ダ×距離×クラス帯）、坂＝急坂（中山・阪神・中京）1・ゆるい坂（東京・福島）0.3・平坦0。大逃げのレース（1番手と2番手の差が1.0秒以上）は除外し、レースのレベル（出走馬の発走前 IDM の平均）で補正しています。</span></li>
+      <li><span><b>推定の方法</b>: 馬は「同じ馬の中で比べる」方式で、父馬:母父馬 = 2:1 の血統の値を出発点に、その馬の出走で更新します。父馬・母父馬は「産駒の全出走を比べる」方式です。物差しは上の「IDM / 着順」で切り替えられます。</span></li>
+    </ul>
+  </section>
+
+  <section class="review">
+    <h2>見ていただきたいこと</h2>
+    <ol>
+      <li>重賞勝ち馬・主要な父馬のレース展開タイプが、実感と合っているか</li>
+      <li>軸ごとの高低（坂・回り・直線長など）が、実感と合っているか</li>
+      <li>「境目」「はっきりしない」の割合が多すぎないか（中間の閾値の調整が必要か）</li>
+    </ol>
+  </section>
+
+  <div class="controls" role="group" aria-label="表示の切り替え">
+    <div class="seg tabs" id="tab-seg" role="group" aria-label="表示"></div>
+    <div class="seg" id="measure-seg" role="group" aria-label="出来の物差し"></div>
+    <div class="seg" id="entity-seg" role="group" aria-label="対象" hidden></div>
+    <div class="seg" id="cat-seg" role="group" aria-label="コース×距離帯"></div>
+  </div>
+
+  <!-- 重賞勝ち馬 -->
+  <div class="view" id="view-horse">
+    <section>
+      <h2 id="h-title">レース展開タイプ</h2>
+      <p class="note" id="h-note"></p>
+      <div class="table-scroll short" id="h-types"></div>
+      <p class="note">行をクリックすると、下の「どの馬がどのタイプか」をそのタイプで絞り込めます。もう一度クリックすると解除します。</p>
+    </section>
+    <section>
+      <h2>どの馬がどのタイプか</h2>
+      <div class="inline-controls">
+        <div class="seg" id="h-type-seg" role="group" aria-label="タイプで絞り込み"></div>
+        <input type="search" id="h-q" placeholder="馬名・父・母父で検索" aria-label="馬名・父・母父で検索">
+        <label class="check"><input type="checkbox" id="h-g1"> G1 勝ち馬だけ</label>
+        <span class="count" id="h-count"></span>
+      </div>
+      <div class="table-scroll" id="h-table"></div>
+      <p class="note">このカテゴリの重賞を2020年以降に勝った馬です（複数のカテゴリで勝った馬は、それぞれに出ます）。並びはタイプ順、同じタイプの中は G1 勝ちが多い順です。「出走」はこのカテゴリでの出走数で、5走未満の馬は条件軸がほぼ馬全体（と血統）の値です。芝ダ・距離は、カテゴリ共通の値です。</p>
+    </section>
+    <section>
+      <h2>種牡馬 × レース展開タイプ</h2>
+      <p class="note">このカテゴリの重賞を2020年以降に勝った馬の頭数です。多い順に25頭。</p>
+      <div class="table-scroll short" id="h-cross"></div>
+    </section>
+    <section>
+      <h2>使った変数</h2>
+      <div class="table-scroll short" id="h-vars"></div>
+    </section>
+    <section>
+      <h2>変数ごとのタイプ別の分布</h2>
+      <div class="dist-legend" id="h-dist-legend"></div>
+      <div class="dist-grid" id="h-dist"></div>
+    </section>
+  </div>
+
+  <!-- 父馬・母父馬 -->
+  <div class="view" id="view-ped" hidden>
+    <section>
+      <h2 id="p-title">レース展開タイプ</h2>
+      <p class="note" id="p-note"></p>
+      <div class="table-scroll short" id="p-types"></div>
+    </section>
+    <section>
+      <h2 id="p-major-title">主要な父馬</h2>
+      <p class="note">このカテゴリで産駒の出走が多い順に40頭。</p>
+      <div class="table-scroll" id="p-major"></div>
+    </section>
+    <section>
+      <h2>使った変数</h2>
+      <div class="table-scroll short" id="p-vars"></div>
+    </section>
+    <section>
+      <h2>変数ごとのタイプ別の分布</h2>
+      <div class="dist-legend" id="p-dist-legend"></div>
+      <div class="dist-grid" id="p-dist"></div>
+    </section>
+  </div>
+</div>
+
+<script>
+(() => {
+  const SIDES = {
+    x_growth: ["早熟", "晩成"], x_surface: ["芝", "ダート"], x_distance: ["短距離", "長距離"],
+    x_agari: ["上がり速い", "上がりかかる"], x_lap: ["後傾", "前傾"], x_time: ["時計速い", "時計かかる"],
+    x_slope: ["平坦", "急坂"], x_left: ["右回り", "左回り"], x_straight: ["小回り", "直線長い"],
+  };
+  const AXES = Object.keys(SIDES);
+  const ENT = { sire: "父馬", broodmare_sire: "母父馬" };
+  const CATS = ["turf_sprint", "turf_mile", "turf_intermediate", "turf_long", "dirt_sprint", "dirt_middle_long"];
+  const CAT_SHORT = { turf_sprint: "芝 短", turf_mile: "芝 マイル", turf_intermediate: "芝 中", turf_long: "芝 長", dirt_sprint: "ダ 短", dirt_middle_long: "ダ 中長" };
+  const MEASURES = { idm: "IDM", pct: "着順" };
+  const UNIT_WORD = { idm: "IDM", pct: "着順ポイント" };
+  const state = { tab: "horse", measure: "idm", entity: "sire", cat: "turf_intermediate", htype: "all", q: "", g1: false };
+  let DATA = {}, H = null, P = null, TYPES = [], TYPE_KEYS = [];
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const sideW = (k, v) => ({ a: ["上がり速い", "上がりかかる"], l: ["後傾", "前傾"], t: ["時計速い", "時計かかる"] }[k][v > 0 ? 1 : 0]);
+
+  // 値のセル: 高低が中間なら「—」、それ以外は得意な側の言葉＋値。色の濃さは閾値の8倍で最大
+  function axCell(a, v, lvl, neutral) {
+    if (!lvl) return `<td class="ax">—</td>`;
+    const t = Math.min(1, Math.abs(v) / Math.max(neutral * 8, 1e-9));
+    return `<td class="ax" style="background:color-mix(in oklab, ${v > 0 ? "var(--right)" : "var(--left)"} ${Math.round(12 + t * 50)}%, var(--panel))">${SIDES[a][v > 0 ? 1 : 0]} ${Math.abs(v).toFixed(1)}</td>`;
+  }
+  const axHead = (a) => `<th class="ax">${SIDES[a][0]}<br>⇄ ${SIDES[a][1]}</th>`;
+  function typeChip(r) {
+    const T = TYPES.find((x) => String(x.id) === r.type_key);
+    if (T) return `<span class="type-chip"><span class="no">${T.id}</span><span class="nm">${T.name}</span></span>`;
+    const mids = (r.type_mids || []).join("・");
+    if (r.type_key === "mid1") return `<span class="type-chip mid" title="${mids}が中間"><span class="no">${r.type_cands.join("/")}</span><span class="nm">（${mids}は中間）</span></span>`;
+    return `<span class="type-chip mid" title="${mids}が中間"><span class="no">—</span><span class="nm">はっきりしない（${mids}が中間）</span></span>`;
+  }
+  const keyChip = (k) => {
+    const T = TYPES.find((x) => String(x.id) === k);
+    if (T) return `<span class="type-chip"><span class="no">${T.id}</span><span class="nm">${T.name}</span></span>`;
+    return k === "mid1" ? '<span class="type-chip mid"><span class="no">○/○</span><span class="nm">2タイプの境目</span></span>'
+      : '<span class="type-chip mid"><span class="no">—</span><span class="nm">はっきりしない</span></span>';
+  };
+  const keyDesc = (k) => { const T = TYPES.find((x) => String(x.id) === k); return T ? [T.desc, `${sideW("a", T.a)} × ${sideW("l", T.l)} × ${sideW("t", T.t)}`] : k === "mid1" ? ["3軸のうち1つが中間。当てはまりうる2タイプを表示", "—"] : ["3軸のうち2つ以上が中間", "—"]; };
+  const typeOrder = (k) => TYPE_KEYS.indexOf(k);
+
+  function buildSeg(el, items, key, onChange) {
+    el.innerHTML = items.map(([v, label]) => `<button type="button" data-v="${v}" aria-pressed="${state[key] === v}">${label}</button>`).join("");
+    el.addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      state[key] = b.dataset.v;
+      el.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.v === state[key]));
+      onChange();
+    });
+  }
+
+  // ---------- 変数の説明と分布 ----------
+  function contrast(a, xsd) {
+    const w = 2 * xsd[a];
+    switch (a) {
+      case "x_growth": return ["4歳以上で走ったとき と 3歳以下で走ったとき", "4歳以上 vs 3歳以下"];
+      case "x_surface": return ["ダートで走ったとき と 芝で走ったとき（カテゴリ共通の値）", "ダート vs 芝"];
+      case "x_distance": return ["距離が長いレース と 短いレース（カテゴリ共通の値）", `距離 約${Math.round(w * 400 / 10) * 10}m`];
+      case "x_agari": return ["上がりがかかったレース と 速いレース（上位3頭の上がり3Fを、芝ダ×距離×クラス帯の平均と比べる）", "上がり ±1σ"];
+      case "x_lap": return ["前傾ラップ（ハイペース・消耗戦）と 後傾ラップ（スロー・上がり勝負）（レースの後半3F − 前半3Fを、競馬場×芝ダ×距離×クラス帯の平均と比べる）", "ラップの形 ±1σ"];
+      case "x_time": return ["時計がかかったレース と 速いレース（勝ち時計を、芝ダ×距離×クラス帯の平均と比べる。道悪は「かかった」）", "勝ち時計 ±1σ"];
+      case "x_slope": return ["ゴール前に急坂があるコース（中山・阪神・中京）と 平坦なコース（東京・福島のゆるい坂は 0.3）", "急坂 vs 平坦"];
+      case "x_left": return ["左回り と 右回り", "左回り vs 右回り"];
+      case "x_straight": return ["最後の直線が長いコース と 短いコース", `直線 約${Math.round(w * 100 / 10) * 10}m`];
+    }
+  }
+  function varsTable(rel, neutral, xsd, unit) {
+    return `<table><thead><tr><th>変数（− ⇄ +）</th><th>比べている条件（+ の側 と − の側）</th><th>典型的な幅</th><th>中間の閾値（${unit}）</th><th>信頼性</th></tr></thead><tbody>${
+      AXES.map((a) => { const [def, width] = contrast(a, xsd); const r = rel[a] ?? 0;
+        return `<tr><td><b>${SIDES[a][0]} ⇄ ${SIDES[a][1]}</b></td><td class="wrap">${def}</td><td>${width}</td><td class="n">${neutral[a].toFixed(2)}</td><td class="n" style="${r < 0.2 ? "color:var(--ink-2)" : "font-weight:500"}">${r.toFixed(2)}</td></tr>`; }).join("")
+    }</tbody></table>`;
+  }
+  function distPanels(dist) {
+    const W = 330, rowH = 22, top = 6, m = { l: 84, r: 10 };
+    return AXES.map((a) => {
+      const rows = dist[a].filter((r) => r.n > 0);
+      const L = Math.ceil(Math.max(1, ...rows.map((r) => Math.max(Math.abs(r.p10), Math.abs(r.p90)))));
+      const H2 = top + rows.length * rowH + 22;
+      const sx = (v) => m.l + (v + L) / (2 * L) * (W - m.l - m.r);
+      let g = `<line x1="${sx(0)}" x2="${sx(0)}" y1="${top - 2}" y2="${H2 - 18}" stroke="var(--line)"/>`;
+      [-L, 0, L].forEach((t) => { g += `<text x="${sx(t)}" y="${H2 - 6}" text-anchor="${t < 0 ? "start" : t > 0 ? "end" : "middle"}" font-size="10" fill="var(--ink-2)">${t === 0 ? "0" : `${SIDES[a][t > 0 ? 1 : 0]} ${Math.abs(t)}`}</text>`; });
+      rows.forEach((r, i) => {
+        const y = top + i * rowH + rowH / 2;
+        const label = /^\d$/.test(r.type) ? `タイプ${r.type}` : r.type === "mid1" ? "境目" : "不明";
+        g += `<g><title>${label}（${r.n}頭）\n平均 ${r.mean.toFixed(1)} / 中央値 ${r.p50.toFixed(1)}\n25〜75%: ${r.p25.toFixed(1)} 〜 ${r.p75.toFixed(1)}\n10〜90%: ${r.p10.toFixed(1)} 〜 ${r.p90.toFixed(1)}</title>
+          <rect x="0" y="${y - rowH / 2}" width="${W}" height="${rowH}" fill="transparent"/>
+          <text x="0" y="${y + 4}" font-size="11" fill="var(--ink)">${label} <tspan fill="var(--ink-2)">${r.n}</tspan></text>
+          <line x1="${sx(r.p10)}" x2="${sx(r.p90)}" y1="${y}" y2="${y}" stroke="var(--ink-2)" stroke-width="2"/>
+          <rect x="${sx(r.p25)}" y="${y - 6}" width="${Math.max(2, sx(r.p75) - sx(r.p25))}" height="12" rx="2" fill="var(--accent)" fill-opacity=".3" stroke="var(--accent)" stroke-width="1.5"/>
+          <line x1="${sx(r.p50)}" x2="${sx(r.p50)}" y1="${y - 7}" y2="${y + 7}" stroke="var(--ink)" stroke-width="2.5"/>
+          <circle cx="${sx(r.mean)}" cy="${y}" r="3.5" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.5"/></g>`;
+      });
+      return `<div class="dist"><div class="dist-head"><b>${SIDES[a][0]} ⇄ ${SIDES[a][1]}</b></div><svg viewBox="0 0 ${W} ${H2}" role="img" aria-label="${SIDES[a][0]}と${SIDES[a][1]}のタイプ別分布">${g}</svg></div>`;
+    }).join("");
+  }
+  const distLegend = (who) => `<span><svg width="70" height="14" aria-hidden="true"><line x1="2" x2="68" y1="7" y2="7" stroke="var(--ink-2)" stroke-width="2"/><rect x="20" y="1" width="30" height="12" rx="2" fill="var(--accent)" fill-opacity=".3" stroke="var(--accent)"/><line x1="33" x2="33" y1="0" y2="14" stroke="var(--ink)" stroke-width="2.5"/><circle cx="42" cy="7" r="3.5" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.5"/></svg>線 = 10〜90%、箱 = 25〜75%、縦線 = 中央値、○ = 平均</span><span>対象は${who}。ラベルの数字は頭数。図の上にカーソルを置くと値が出ます</span>`;
+
+  // ---------- 重賞勝ち馬 ----------
+  const HC = () => H.categories[state.cat];
+  const g1count = (h) => h.wins.filter((w) => w.grade === "G1").length;
+  const winsHtml = (h) => h.wins.slice(0, 3).map((w) => `<span><span class="g ${w.grade}">${w.grade}</span>${esc(w.name)}<span class="note"> ${w.date.slice(0, 4)}</span></span>`).join("、 ") + (h.wins.length > 3 ? ` 他${h.wins.length - 3}` : "");
+
+  function renderHorse() {
+    const S = HC();
+    $("h-title").textContent = `${S.category_label}のレース展開タイプ`;
+    $("h-note").textContent = `このカテゴリの重賞を2020年以降に勝った ${S.horses.length} 頭と、このカテゴリで ${H.min_runs_base} 走以上した馬 ${S.n_base.toLocaleString()} 頭（分布の集計と、平均的な馬の基準に使う）の内訳です。`;
+    $("h-types").innerHTML = `<table><thead><tr><th>タイプ</th><th>どんな流れか</th><th>上がり × ラップ × 時計</th><th>重賞勝ち馬</th><th>8走以上の馬</th><th>主な重賞勝ち馬</th><th>重賞勝ち馬の多い種牡馬</th></tr></thead><tbody>${
+      TYPE_KEYS.map((k) => {
+        const t = S.types[k], [desc, cond] = keyDesc(k);
+        const top = S.horses.filter((h) => h.type_key === k).sort((a, b) => g1count(b) - g1count(a) || b.wins.length - a.wins.length).slice(0, 6).map((h) => esc(h.name)).join("、");
+        const sires = t.top_sires.slice(0, 4).map((s) => `${esc(s.name)} <span class="note">${s.n}/${s.of}</span>`).join("、");
+        return `<tr class="type-row" data-type="${k}" aria-selected="${state.htype === k}"><td>${keyChip(k)}</td><td class="wrap">${desc}</td><td>${cond}</td><td class="n">${t.n_graded}</td><td class="n">${t.n_base.toLocaleString()}</td><td class="wrap">${top || '<span class="note">なし</span>'}</td><td class="wrap">${sires || '<span class="note">なし</span>'}</td></tr>`;
+      }).join("")
+    }</tbody></table>`;
+    state.htype = "all";
+    $("h-type-seg").innerHTML = [["all", "全タイプ"], ...TYPES.map((T) => [String(T.id), `タイプ${T.id}`]), ["mid1", "境目"], ["unclear", "不明"]]
+      .map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${v === "all"}">${l}</button>`).join("");
+    $("h-cross").innerHTML = S.sire_crosstab.length ? `<table><thead><tr><th class="first">種牡馬</th><th>重賞勝ち馬</th>${TYPE_KEYS.map((k) => `<th>${/^\d$/.test(k) ? `タイプ${k}` : k === "mid1" ? "境目" : "不明"}</th>`).join("")}</tr></thead><tbody>${
+      S.sire_crosstab.map((r) => `<tr><td class="first">${esc(r.sire)}</td><td class="n">${r.total}</td>${TYPE_KEYS.map((k) => {
+        const n = r.counts[k] || 0, share = n / r.total;
+        return `<td class="n" style="background:color-mix(in oklab, var(--accent) ${Math.round(share * 55)}%, var(--panel))">${n || ""}</td>`;
+      }).join("")}</tr>`).join("")
+    }</tbody></table>` : '<p class="note" style="padding:12px">このカテゴリの重賞勝ち馬はいません。</p>';
+    $("h-vars").innerHTML = varsTable(H.reliability, S.neutral, H.x_sd, UNIT_WORD[state.measure]);
+    $("h-dist-legend").innerHTML = distLegend("このカテゴリで8走以上した馬");
+    $("h-dist").innerHTML = distPanels(S.distribution);
+    renderHorseTable();
+  }
+
+  function renderHorseTable() {
+    const S = HC(), q = state.q.toLowerCase();
+    const rows = S.horses
+      .filter((h) => state.htype === "all" || h.type_key === state.htype)
+      .filter((h) => !state.g1 || g1count(h) > 0)
+      .filter((h) => !q || [h.name, h.sire, h.bms].some((s) => String(s ?? "").toLowerCase().includes(q)))
+      .sort((a, b) => typeOrder(a.type_key) - typeOrder(b.type_key) || g1count(b) - g1count(a) || b.wins.length - a.wins.length || a.name.localeCompare(b.name, "ja"));
+    $("h-count").textContent = `${rows.length} 頭`;
+    const head = `<tr><th class="first">レース展開タイプ</th><th>馬名</th><th>父</th><th>母父</th><th>このカテゴリの重賞勝ち</th><th>出走</th>${AXES.map(axHead).join("")}</tr>`;
+    const body = rows.map((h) => `<tr>
+      <td class="first">${typeChip(h)}</td>
+      <td><b>${esc(h.name)}</b>${h.n_runs < 5 ? '<span class="tag" title="このカテゴリの出走が少なく、条件軸はほぼ馬全体（と血統）の値">出走少</span>' : ""}</td>
+      <td>${esc(h.sire)}</td><td>${esc(h.bms)}</td>
+      <td class="wrap">${winsHtml(h)}</td>
+      <td class="n">${h.n_runs}</td>
+      ${AXES.map((a) => axCell(a, h[a], h.levels[a], S.neutral[a])).join("")}</tr>`).join("");
+    $("h-table").innerHTML = `<table><thead>${head}</thead><tbody>${body || `<tr><td colspan="${6 + AXES.length}" class="note">条件に合う馬はいません。検索語・タイプの絞り込みを変えてください。</td></tr>`}</tbody></table>`;
+  }
+
+  function setType(v) {
+    state.htype = v;
+    $("h-type-seg").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.v === v));
+    $("h-types").querySelectorAll("tr.type-row").forEach((x) => x.setAttribute("aria-selected", x.dataset.type === v));
+    renderHorseTable();
+  }
+
+  // ---------- 父馬・母父馬 ----------
+  function renderPed() {
+    const ent = P.entities[state.entity], s = ent.categories[state.cat], name = ENT[state.entity];
+    $("p-title").textContent = `${name} · ${s.category_label}のレース展開タイプ`;
+    $("p-note").textContent = `このカテゴリで産駒が ${s.min_runs} 走以上した${name} ${s.n_base} 頭の内訳です（値は ${s.n_all} 頭すべてについて計算しています）。代表は産駒の出走が多い順です。`;
+    $("p-types").innerHTML = `<table><thead><tr><th>タイプ</th><th>どんな流れか</th><th>上がり × ラップ × 時計</th><th>頭数</th><th>代表（産駒の出走が多い順）</th></tr></thead><tbody>${
+      TYPE_KEYS.map((k) => { const t = s.types[k], [desc, cond] = keyDesc(k);
+        return `<tr><td>${keyChip(k)}</td><td class="wrap">${desc}</td><td>${cond}</td><td class="n">${t.n}</td><td class="wrap">${t.members.slice(0, 8).map((m) => esc(m.name)).join("、") || '<span class="note">なし</span>'}</td></tr>`; }).join("")
+    }</tbody></table>`;
+    $("p-major-title").textContent = `主要な${name}`;
+    const major = [...s.major].sort((a, b) => typeOrder(a.type_key) - typeOrder(b.type_key) || b.n_runs - a.n_runs);
+    $("p-major").innerHTML = `<table><thead><tr><th class="first">レース展開タイプ</th><th>${name}</th><th>産駒の出走</th>${AXES.map(axHead).join("")}</tr></thead><tbody>${
+      major.map((r) => `<tr><td class="first">${typeChip(r)}</td><td><b>${esc(r.name)}</b></td><td class="n">${r.n_runs.toLocaleString()}</td>${AXES.map((a) => axCell(a, r[a], r.levels[a], s.neutral[a])).join("")}</tr>`).join("")
+    }</tbody></table>`;
+    $("p-vars").innerHTML = varsTable(ent.reliability.global, s.neutral, P.x_sd, UNIT_WORD[state.measure]);
+    $("p-dist-legend").innerHTML = distLegend(`このカテゴリで産駒が${s.min_runs}走以上した${name}`);
+    $("p-dist").innerHTML = distPanels(s.distribution);
+  }
+
+  function render() {
+    const horse = state.tab === "horse";
+    $("view-horse").hidden = !horse; $("view-ped").hidden = horse; $("entity-seg").hidden = horse;
+    if (horse) renderHorse(); else renderPed();
+  }
+  function applyMeasure() {
+    H = DATA[state.measure].H; P = DATA[state.measure].P;
+    TYPES = H.race_types; TYPE_KEYS = [...TYPES.map((T) => String(T.id)), "mid1", "unclear"];
+    $("facts").innerHTML = `<span>物差し <b>${MEASURES[state.measure]}</b>（単位: ${UNIT_WORD[state.measure]}）</span><span>集計期間 <span class="num">${P.data_range[0]} 〜 ${P.data_range[1]}</span>・出走 <span class="num">${P.n_entries.toLocaleString()}</span> 件</span><span>重賞勝ち馬 <span class="num">${H.n_graded_horses}</span> 頭（${H.since.slice(0, 4)}年以降・平地 G1〜G3）</span><span>障害・新潟直線1000m・大逃げのレースを除く</span>`;
+  }
+
+  const get = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.json(); });
+  Promise.all(["idm", "pct"].flatMap((m) => [get(`horse_scores_${m}.json`), get(`pedigree_scores_${m}.json`)])).then(([hi, pi, hp, pp]) => {
+    DATA = { idm: { H: hi, P: pi }, pct: { H: hp, P: pp } };
+    applyMeasure();
+    buildSeg($("tab-seg"), [["horse", "重賞勝ち馬"], ["ped", "父馬・母父馬"]], "tab", render);
+    buildSeg($("measure-seg"), Object.entries(MEASURES), "measure", () => { applyMeasure(); render(); });
+    buildSeg($("entity-seg"), Object.entries(ENT), "entity", render);
+    buildSeg($("cat-seg"), CATS.map((c) => [c, CAT_SHORT[c]]), "cat", render);
+    $("h-type-seg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setType(b.dataset.v); });
+    $("h-types").addEventListener("click", (e) => { const r = e.target.closest("tr.type-row"); if (r) setType(state.htype === r.dataset.type ? "all" : r.dataset.type); });
+    $("h-q").addEventListener("input", (e) => { state.q = e.target.value.trim(); renderHorseTable(); });
+    $("h-g1").addEventListener("change", (e) => { state.g1 = e.target.checked; renderHorseTable(); });
+    render();
+  }).catch((e) => { $("h-types").innerHTML = `<p class="err" style="padding:12px">データを読み込めませんでした（${esc(e.message)}）。ページを再読み込みしてください。</p>`; });
+})();
+</script>

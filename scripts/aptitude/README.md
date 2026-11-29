@@ -26,18 +26,28 @@ P=<PROJECT_ID>
 .venv/bin/python scripts/aptitude/run_sql.py --project-id $P course_master race_profile
 ```
 
-## #474 父馬・母父馬のクラスタリング
+## #474 / #475 9軸のスコア・高低・レース展開タイプ
+
+クラスタリングはやめた（2026-11-29）。軸ごとの高低（低 / 中間 / 高）と、上がり・ラップの形・全体時計の高低による
+レース展開タイプ（8タイプ・2タイプの境目・はっきりしない）を出す。判定は `aptitude_types.py`。
 
 ```bash
-.venv/bin/python scripts/aptitude/run_sql.py --project-id $P --end-date 2026-04-30 entry_residual
-.venv/bin/python scripts/aptitude/cluster_pedigree.py --project-id $P --target idm --out-json <出力先>/pedigree_clusters_idm.json  # 着順は --target pct
-.venv/bin/python scripts/aptitude/cluster_horses.py --project-id $P --end-date 2026-11-29 --target idm --out-json <出力先>/horse_clusters_idm.json  # 着順は --target pct
-# レビュー用レポート: report/pedigree_report.html を4つの JSON（idm/pct × 馬/血統）と同じ場所に置いて開く
+.venv/bin/python scripts/aptitude/run_sql.py --project-id $P race_profile entry_residual
+.venv/bin/python scripts/aptitude/pedigree_scores.py --project-id $P --target idm --out-json <出力先>/pedigree_scores_idm.json
+.venv/bin/python scripts/aptitude/horse_scores.py --project-id $P --target idm --out-json <出力先>/horse_scores_idm.json
+# 着順の物差しは --target pct（出力の JSON 名も _pct）
+# レビュー用レポート: report/aptitude_report.html を4つの JSON（idm/pct × 馬/血統）と同じ場所に置いて開く
 ```
 
-- 物差し: レース後の IDM を馬ごとに中心化（同じ馬の中で条件による変化を見る）。市場との差は、オッズに血統の適性が織り込まれているため信号が弱い
-- 推定: グループ内中心化の多変量 ridge。系統 → 父馬（共通）→ 父馬×カテゴリ の順に経験ベイズで縮約（`aptitude_model.py`）
-- クラスタリング: 軸を標準化し、産駒分割の信頼性の平方根で重み付けした GMM（diag）。K は 3〜6 で BIC 最小
+| 出力テーブル | 内容 |
+|---|---|
+| `aptitude.pedigree_aptitude`（pct は `_pct`） | 父馬/母父馬 × カテゴリ × 9軸のスコア・高低・タイプ |
+| `aptitude.horse_aptitude`（pct は `_pct`） | 馬 × カテゴリ × 9軸のスコア・高低・タイプ |
+
+- 物差し: レース後 IDM（`--target idm`）または着順パーセンタイル（`--target pct`）。どちらもレースのレベルで補正し、大敗は標準偏差の2.5倍で切り詰める
+- 父馬・母父馬: 産駒の全出走を比べる（`--mode pooled`、既定）。中間の閾値は、カテゴリ内の父馬どうしの標準偏差の 0.25 倍（軸ごと）
+- 馬: 同じ馬の中で比べる。父馬:母父馬 = 2:1 の値を事前分布にして更新。中間の閾値は、同じ馬の中での出来のばらつきの 3%
+- 大逃げのレース（前半3F地点か残り600m地点で1番手と2番手の差が1.0秒以上）は推定から除外する
 
 ## 注意
 - `race_profile.pace_z` / `agari_z` はレース後に確定する値。過去走の集計にだけ使う
