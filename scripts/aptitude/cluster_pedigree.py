@@ -117,10 +117,17 @@ def choose_k(x: np.ndarray, min_ari: float | None = None) -> tuple[int, list[dic
 
 
 def label_cluster(center: dict[str, float]) -> str:
-    """平均値の大きい軸（|値| ≥ LABEL_THRESHOLD）を2つまで使って仮の名前を付ける。"""
+    """平均値の大きい軸（|値| ≥ LABEL_THRESHOLD）を2つまで使って仮の名前を付ける。
+
+    どの軸も閾値に届かなければ「平均的」とし、最も大きい軸が LABEL_THRESHOLD / 2 以上なら「（やや○○）」を添える。
+    同じカテゴリに「平均的」が2つ並んでも見分けられるようにするため。
+    """
     items = sorted(center.items(), key=lambda kv: -abs(kv[1]))
     parts = [AXIS_LABELS[a][1 if v > 0 else 0] for a, v in items[:2] if abs(v) >= LABEL_THRESHOLD]
-    return "・".join(parts) if parts else "平均的"
+    if parts:
+        return "・".join(parts)
+    a, v = items[0]
+    return f"平均的（やや{AXIS_LABELS[a][1 if v > 0 else 0]}）" if abs(v) >= LABEL_THRESHOLD / 2 else "平均的"
 
 
 def pca_2d(x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

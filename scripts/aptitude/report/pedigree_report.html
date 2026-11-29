@@ -6,7 +6,7 @@
 /* Layout: 1カラム。上に結論、タブで「重賞勝ち馬」「父馬・母父馬」を切り替え。どの表もクラスタ番号が先頭 */
 :root {
   --bg: #f6f7f5; --panel: #ffffff; --ink: #1d2320; --ink-2: #5c6660; --line: #dde2de; --accent: #2f6b4f;
-  --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600;
+  --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --c5: #ee7fac;
   --right: #257de0; --left: #ec4647; --mid: #efefef;
   --warn-bg: #fff4dc; --warn-ink: #7a5200;
   --font-display: "Zen Kaku Gothic New", "Hiragino Sans", "Noto Sans JP", sans-serif;
@@ -16,14 +16,14 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #161a18; --panel: #1f2421; --ink: #e8ece9; --ink-2: #9aa59f; --line: #333b37; --accent: #7cc4a0;
-    --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05;
+    --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b;
     --right: #338ced; --left: #eb6263; --mid: #383838; --warn-bg: #3a2f14; --warn-ink: #f3cf7a;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #161a18; --panel: #1f2421; --ink: #e8ece9; --ink-2: #9aa59f; --line: #333b37; --accent: #7cc4a0;
-  --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05;
+  --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b;
   --right: #338ced; --left: #eb6263; --mid: #383838; --warn-bg: #3a2f14; --warn-ink: #f3cf7a;
   color-scheme: dark;
 }
@@ -112,7 +112,8 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
     <ul class="findings">
       <li><span><b>物差しはレース後の IDM を、同じ馬の中で比べたものです。</b>例えば「同じ馬がダートで走ると、芝よりどれだけ IDM が上がるか」を見ています。値は平均的な馬（父馬）と比べた IDM の差で、条件が典型的な幅だけ変わったときの差です。</span></li>
       <li><span><b>馬ごとのタイプは、父馬:母父馬 = 2:1 の血統の値を出発点に、その馬自身の成績で補正しています。</b>出走が少ない馬はほぼ血統どおりになり、走るほど本人の成績が効きます。10走未満の馬には「血統寄り」の印を付けました。</span></li>
-      <li><span><b>馬単位ではクラスタがはっきり分かれます</b>（K=4、安定性 ARI 0.86）。分かれ目は、コース形態（直線の長さ・回り）と距離です。父馬単位では、型は連続的でした（ARI 0.3〜0.6）。</span></li>
+      <li><span><b>馬は、まずコース×距離帯（芝 短・マイル・中・長、ダ 短・中長）に分け、その中でクラスタリングしています。</b>入力は成長型と5つの条件軸（上がり・ペース・坂・回り・直線長）です。芝ダ・距離はカテゴリ分けに使った軸なので入れず、表に参考として載せています。上がり・ペースなどの条件軸は、そのカテゴリの出走だけで推定し直しています。</span></li>
+      <li><span><b>多くのカテゴリで「直線が長い・左回り向き（東京・新潟型）」と「小回り・右回り向き（中山・内回り型）」に分かれます。</b>芝の長距離では「古馬で伸びる型」と「早熟型」が分かれます。</span></li>
       <li><span><b>血統で安定して測れるのは、芝ダ・距離・ペース・上がり・成長型です。</b>坂・回り・直線の長さは、血統より馬個体で決まる部分が大きいようです。</span></li>
     </ul>
   </section>
@@ -120,7 +121,7 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
   <section class="review">
     <h2>見ていただきたいこと</h2>
     <ol>
-      <li>重賞勝ち馬のクラスタ分けが実感と合っているか（例: 東京・新潟が得意な馬、中山・小回りが得意な馬）</li>
+      <li>カテゴリごとのクラスタ分けが実感と合っているか（例: ダ中長距離の東京型と小回り型、芝長距離の晩成型と早熟型）</li>
       <li>クラスタの仮の名前に違和感がないか。あれば正しい呼び方を教えてください</li>
       <li>種牡馬ごとの偏り（下の「種牡馬 × クラスタ」）が実感と合っているか</li>
       <li>8軸の値で、明らかにおかしい馬がいないか</li>
@@ -136,7 +137,8 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
   <!-- 重賞勝ち馬 -->
   <div class="view" id="view-horse">
     <section>
-      <h2>重賞勝ち馬のクラスタ</h2>
+      <h2 id="h-title">重賞勝ち馬のクラスタ</h2>
+      <div class="seg" id="h-cat-seg" role="group" aria-label="コース×距離帯" style="justify-self:start"></div>
       <p class="note" id="h-note"></p>
       <div class="cards" id="h-cards"></div>
     </section>
@@ -150,12 +152,12 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
         <span class="count" id="h-count"></span>
       </div>
       <div class="table-scroll" id="h-table"></div>
-      <p class="note">並びはクラスタ順、同じクラスタの中は G1 勝ちが多い順です。軸の値は、向きを言葉で示しています（例: 「ダート 1.4」= ダートの方が IDM が 1.4 高い）。差が 0.3 未満のものは「—」です。</p>
+      <p class="note">このカテゴリの重賞を2020年以降に勝った馬です（複数のカテゴリで勝った馬は、それぞれに出ます）。並びはクラスタ順、同じクラスタの中は G1 勝ちが多い順です。軸の値は、向きを言葉で示しています（例: 「左回り 1.4」= 左回りの方が IDM が 1.4 高い）。差が 0.3 未満のものは「—」です。灰色の見出しの2列（芝ダ・距離）はクラスタリングに使っていない参考値です。「出走」はこのカテゴリでの出走数です。</p>
     </section>
 
     <section>
       <h2>種牡馬 × クラスタ</h2>
-      <p class="note">2020年以降の重賞勝ち馬の頭数です。重賞勝ち馬が多い順に30頭。色の濃さは、その種牡馬の重賞勝ち馬に占める割合です。</p>
+      <p class="note">このカテゴリの重賞を2020年以降に勝った馬の頭数です。多い順に25頭。色の濃さは、その種牡馬の重賞勝ち馬（このカテゴリ）に占める割合です。</p>
       <div class="table-scroll short" id="h-cross"></div>
     </section>
 
@@ -165,7 +167,7 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
         <div class="table-scroll short" id="h-rel"></div>
         <div class="table-scroll short" id="h-k"></div>
       </div>
-      <p class="note">信頼性は、各馬の出走を交互に2つに分けて推定した値の相関です（30走以上の馬、血統の補正なし）。K は 3〜6 のうち、安定性 0.7 以上の中で BIC が最小のものです。</p>
+      <p class="note">信頼性は、各馬の全出走を交互に2つに分けて推定した値の相関です（30走以上の馬、血統の補正なし）。クラスタリングでは各軸をこの値の平方根で重み付けしています。K は 3〜6 のうち、安定性 0.7 以上の中で BIC が最小のものです（0.7 以上がなければ BIC 最小）。</p>
     </section>
   </div>
 
@@ -210,13 +212,14 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
     x_left: ["右回り", "左回り"], x_straight: ["小回り", "直線長い"],
   };
   const AXES = Object.keys(SIDES);
-  const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)"];
-  const SHAPES = ["circle", "square", "diamond", "triangle"];
+  const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)"];
+  const SHAPES = ["circle", "square", "diamond", "triangle", "tri-down"];
   const ENT = { sire: "父馬", broodmare_sire: "母父馬" };
   const CAT_ORDER = ["global", "turf_sprint", "turf_mile", "turf_intermediate", "turf_long", "dirt_sprint", "dirt_middle_long"];
   const CAT_SHORT = { global: "共通", turf_sprint: "芝 短", turf_mile: "芝 マイル", turf_intermediate: "芝 中", turf_long: "芝 長", dirt_sprint: "ダ 短", dirt_middle_long: "ダ 中長" };
   const NEUTRAL = 0.3;
-  const state = { tab: "horse", entity: "sire", cat: "global", hcl: "all", q: "", g1: false };
+  const HORSE_CATS = ["turf_sprint", "turf_mile", "turf_intermediate", "turf_long", "dirt_sprint", "dirt_middle_long"];
+  const state = { tab: "horse", entity: "sire", cat: "global", hcat: "turf_intermediate", hcl: "all", q: "", g1: false };
   let P = null, H = null;
 
   const $ = (id) => document.getElementById(id);
@@ -225,6 +228,7 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
   function shape(kind, x, y, r, fill, extra = "") {
     if (kind === "square") return `<rect x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" rx="1.5" fill="${fill}" ${extra}/>`;
     if (kind === "diamond") return `<path d="M${x} ${y - r * 1.25}L${x + r * 1.25} ${y}L${x} ${y + r * 1.25}L${x - r * 1.25} ${y}Z" fill="${fill}" ${extra}/>`;
+    if (kind === "tri-down") return `<path d="M${x} ${y + r * 1.2}L${x + r * 1.1} ${y - r * 0.8}L${x - r * 1.1} ${y - r * 0.8}Z" fill="${fill}" ${extra}/>`;
     if (kind === "triangle") return `<path d="M${x} ${y - r * 1.2}L${x + r * 1.1} ${y + r * 0.8}L${x - r * 1.1} ${y + r * 0.8}Z" fill="${fill}" ${extra}/>`;
     return `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" ${extra}/>`;
   }
@@ -241,11 +245,11 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
     const t = Math.min(1, Math.abs(v) / 3);
     return `color-mix(in oklab, ${v > 0 ? "var(--right)" : "var(--left)"} ${Math.round(12 + t * 50)}%, var(--panel))`;
   }
-  const axHead = (a) => `<th class="ax">${SIDES[a][0]}<br>⇄ ${SIDES[a][1]}</th>`;
+  const axHead = (a, ref) => `<th class="ax"${ref ? ' style="opacity:.6" title="クラスタリングに使っていない参考値"' : ""}>${SIDES[a][0]}<br>⇄ ${SIDES[a][1]}${ref ? "<br>（参考）" : ""}</th>`;
   const axCell = (a, v) => `<td class="ax" style="background:${sideBg(v)}">${sideText(a, v)}</td>`;
 
-  function profileBars(center, rel) {
-    return `<div class="bars">${AXES.map((a) => {
+  function profileBars(center, rel, axes = AXES) {
+    return `<div class="bars">${axes.map((a) => {
       const v = center[a], w = Math.min(50, Math.abs(v) / 3 * 50), left = v >= 0 ? 50 : 50 - w;
       const low = rel && (rel[a] ?? 0) < 0.2 ? " low" : "";
       const onL = v <= -NEUTRAL ? " on" : "", onR = v >= NEUTRAL ? " on" : "";
@@ -271,56 +275,73 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
     return h.wins.slice(0, 3).map((w) => `<span><span class="g ${w.grade}">${w.grade}</span>${esc(w.name)}<span class="note"> ${w.date.slice(0, 4)}</span></span>`).join("、 ") + (h.wins.length > 3 ? ` 他${h.wins.length - 3}` : "");
   }
 
-  function renderHorseStatic() {
-    const ari = H.k_table.find((r) => r.k === H.k)?.ari ?? 0;
-    $("h-note").textContent = `15走以上の馬 ${H.n_fit.toLocaleString()} 頭でクラスタを学習し、2020年以降の重賞勝ち馬 ${H.horses.length} 頭を割り当てました。K=${H.k}、安定性 ARI ${ari.toFixed(2)}。棒はクラスタ全体（15走以上の馬）の平均で、色の付いた側が得意な向きです。`;
-    $("h-cards").innerHTML = H.clusters.map((c, i) => {
-      const g1 = H.horses.filter((h) => h.cluster === i && g1count(h) > 0).sort((a, b) => g1count(b) - g1count(a) || b.n_runs - a.n_runs).slice(0, 10);
+  const HC = () => H.categories[state.hcat];
+  const clusterAxes = () => H.cluster_axes;
+  const refAxes = () => AXES.filter((a) => !H.cluster_axes.includes(a));
+
+  function renderHorse() {
+    const S = HC(), ari = S.k_table.find((r) => r.k === S.k)?.ari ?? 0;
+    $("h-title").textContent = `${S.category_label}のクラスタ`;
+    $("h-note").textContent = `このカテゴリで ${H.min_runs_fit} 走以上の馬 ${S.n_fit.toLocaleString()} 頭でクラスタを学習し、このカテゴリの重賞を2020年以降に勝った ${S.horses.length} 頭を割り当てました。K=${S.k}、安定性 ARI ${ari.toFixed(2)}。棒はクラスタ全体（学習に使った馬）の平均で、太字の側が得意な向きです。`;
+    $("h-cards").innerHTML = S.clusters.map((c, i) => {
+      const top = S.horses.filter((h) => h.cluster === i).sort((a, b) => g1count(b) - g1count(a) || b.wins.length - a.wins.length).slice(0, 10);
       return `<article class="card">
-        <div class="card-head">${clNo(i)}<h3>${esc(c.label)}</h3><span class="size num">全体 ${c.size_all.toLocaleString()}頭 · 重賞勝ち馬 ${c.size_graded}頭</span></div>
-        ${profileBars(c.center_idm, H.reliability)}
+        <div class="card-head">${clNo(i)}<h3>${esc(c.label)}</h3><span class="size num">学習した馬 ${c.size_all.toLocaleString()}頭 · 重賞勝ち馬 ${c.size_graded}頭</span></div>
+        ${profileBars(c.center_idm, H.reliability, clusterAxes())}
         <div class="sub">重賞勝ち馬の多い種牡馬</div>
-        <ul class="list">${c.top_sires.slice(0, 6).map((s) => `<li>${esc(s.name)} <span class="p num">${s.n}/${s.of}頭</span></li>`).join("")}</ul>
-        <div class="sub">主な G1 勝ち馬</div>
-        <ul class="list">${g1.map((h) => `<li>${esc(h.name)}</li>`).join("") || '<li class="note">なし</li>'}</ul>
+        <ul class="list">${c.top_sires.slice(0, 6).map((s) => `<li>${esc(s.name)} <span class="p num">${s.n}/${s.of}頭</span></li>`).join("") || '<li class="note">なし</li>'}</ul>
+        <div class="sub">主な重賞勝ち馬</div>
+        <ul class="list">${top.map((h) => `<li>${esc(h.name)}${g1count(h) ? ' <span class="g G1">G1</span>' : ""}</li>`).join("") || '<li class="note">なし</li>'}</ul>
       </article>`;
     }).join("");
 
-    buildSeg($("h-cl-seg"), [["all", "すべて"], ...H.clusters.map((c, i) => [String(i), `クラスタ${i + 1}`])], "hcl", renderHorseTable);
-    $("h-q").addEventListener("input", (e) => { state.q = e.target.value.trim(); renderHorseTable(); });
-    $("h-g1").addEventListener("change", (e) => { state.g1 = e.target.checked; renderHorseTable(); });
+    state.hcl = "all";
+    const seg = $("h-cl-seg");
+    seg.innerHTML = [["all", "すべて"], ...S.clusters.map((c, i) => [String(i), `クラスタ${i + 1}`])]
+      .map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${v === "all"}">${l}</button>`).join("");
 
-    // 種牡馬 × クラスタ
-    const k = H.k;
-    $("h-cross").innerHTML = `<table><thead><tr><th class="first">種牡馬</th><th>重賞勝ち馬</th>${H.clusters.map((c, i) => `<th>${clNo(i)}</th>`).join("")}</tr></thead><tbody>${
-      H.sire_crosstab.map((r) => `<tr><td class="first">${esc(r.sire)}</td><td class="n">${r.total}</td>${r.counts.map((n, i) => {
+    $("h-cross").innerHTML = S.sire_crosstab.length ? `<table><thead><tr><th class="first">種牡馬</th><th>重賞勝ち馬</th>${S.clusters.map((c, i) => `<th>${clNo(i)}</th>`).join("")}</tr></thead><tbody>${
+      S.sire_crosstab.map((r) => `<tr><td class="first">${esc(r.sire)}</td><td class="n">${r.total}</td>${r.counts.map((n, i) => {
         const share = n / r.total;
         return `<td class="n" style="background:color-mix(in oklab, ${COLORS[i]} ${Math.round(share * 60)}%, var(--panel))">${n || ""}${n ? `<span class="note"> ${Math.round(share * 100)}%</span>` : ""}</td>`;
       }).join("")}</tr>`).join("")
-    }</tbody></table>`;
-
-    $("h-rel").innerHTML = relTable([["馬", H.reliability]]);
-    $("h-k").innerHTML = kTable(H.k_table, H.k);
+    }</tbody></table>` : '<p class="note" style="padding:12px">このカテゴリの重賞勝ち馬はいません。</p>';
+    $("h-k").innerHTML = kTable(S.k_table, S.k);
+    renderHorseTable();
   }
 
   function renderHorseTable() {
-    const q = state.q.toLowerCase();
-    const rows = H.horses
+    const S = HC(), q = state.q.toLowerCase();
+    const rows = S.horses
       .filter((h) => state.hcl === "all" || h.cluster === +state.hcl)
       .filter((h) => !state.g1 || g1count(h) > 0)
       .filter((h) => !q || [h.name, h.sire, h.bms].some((s) => String(s ?? "").toLowerCase().includes(q)))
       .sort((a, b) => a.cluster - b.cluster || g1count(b) - g1count(a) || b.wins.length - a.wins.length || a.name.localeCompare(b.name, "ja"));
     $("h-count").textContent = `${rows.length} 頭`;
-    const head = `<tr><th class="first">クラスタ</th><th>所属確率</th><th>馬名</th><th>父</th><th>母父</th><th>主な重賞勝ち</th><th>出走</th>${AXES.map(axHead).join("")}</tr>`;
+    const head = `<tr><th class="first">クラスタ</th><th>所属確率</th><th>馬名</th><th>父</th><th>母父</th><th>このカテゴリの重賞勝ち</th><th>出走</th>${clusterAxes().map((a) => axHead(a)).join("")}${refAxes().map((a) => axHead(a, true)).join("")}</tr>`;
     const body = rows.map((h) => `<tr>
       <td class="first">${clNo(h.cluster)}</td>
       <td class="n">${Math.round(h.prob * 100)}%</td>
-      <td><b>${esc(h.name)}</b>${h.n_runs < 10 ? '<span class="tag" title="出走が少なく、ほぼ血統の値">血統寄り</span>' : ""}</td>
+      <td><b>${esc(h.name)}</b>${h.n_runs < 5 ? '<span class="tag" title="このカテゴリの出走が少なく、条件軸はほぼ馬全体（と血統）の値">出走少</span>' : ""}</td>
       <td>${esc(h.sire)}</td><td>${esc(h.bms)}</td>
       <td class="wins">${winsHtml(h)}</td>
       <td class="n">${h.n_runs}</td>
-      ${AXES.map((a) => axCell(a, h[a])).join("")}</tr>`).join("");
+      ${clusterAxes().map((a) => axCell(a, h[a])).join("")}${refAxes().map((a) => axCell(a, h[a]).replace('<td class="ax"', '<td class="ax" style="opacity:.6"')).join("")}</tr>`).join("");
     $("h-table").innerHTML = `<table><thead>${head}</thead><tbody>${body || `<tr><td colspan="${7 + AXES.length}" class="note">条件に合う馬はいません。検索語かクラスタの絞り込みを変えてください。</td></tr>`}</tbody></table>`;
+  }
+
+  function initHorse() {
+    buildSeg($("h-cat-seg"), HORSE_CATS.map((c) => [c, CAT_SHORT[c]]), "hcat", renderHorse);
+    $("h-cl-seg").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      state.hcl = b.dataset.v;
+      $("h-cl-seg").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.v === state.hcl));
+      renderHorseTable();
+    });
+    $("h-q").addEventListener("input", (e) => { state.q = e.target.value.trim(); renderHorseTable(); });
+    $("h-g1").addEventListener("change", (e) => { state.g1 = e.target.checked; renderHorseTable(); });
+    $("h-rel").innerHTML = relTable([["馬（全出走）", H.reliability]]);
+    renderHorse();
   }
 
   // ---------- 父馬・母父馬 ----------
@@ -392,11 +413,11 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
   const get = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.json(); });
   Promise.all([get("horse_clusters.json"), get("pedigree_clusters.json")]).then(([h, p]) => {
     H = h; P = p;
-    $("facts").innerHTML = `<span>集計期間 <span class="num">${P.data_range[0]} 〜 ${H.end_date}</span>（父馬・母父馬タブは 〜${P.data_range[1]}）</span><span>重賞勝ち馬 <span class="num">${H.since.slice(0, 4)}</span>年以降・平地 G1〜G3</span><span>障害と新潟直線1000mを除く</span>`;
+    $("facts").innerHTML = `<span>集計期間 <span class="num">${P.data_range[0]} 〜 ${H.end_date}</span>（父馬・母父馬タブは 〜${P.data_range[1]}）</span><span>重賞勝ち馬 <span class="num">${H.n_graded_horses}</span> 頭（${H.since.slice(0, 4)}年以降・平地 G1〜G3）</span><span>障害と新潟直線1000mを除く</span>`;
     buildSeg($("tab-seg"), [["horse", "重賞勝ち馬"], ["ped", "父馬・母父馬"]], "tab", showTab);
     buildSeg($("entity-seg"), Object.entries(ENT), "entity", renderPed);
     buildSeg($("cat-seg"), CAT_ORDER.map((c) => [c, CAT_SHORT[c]]), "cat", renderPed);
-    renderHorseStatic(); renderHorseTable(); showTab();
+    initHorse(); showTab();
   }).catch((e) => { $("h-cards").innerHTML = `<p class="err">データを読み込めませんでした（${esc(e.message)}）。ページを再読み込みしてください。</p>`; });
 })();
 </script>
