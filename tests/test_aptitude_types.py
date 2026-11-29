@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "aptitude"))
 
-from aptitude_types import RACE_TYPES, TYPE_KEYS, add_levels_and_type, distribution_by_type, level, race_type  # noqa: E402
+from aptitude_types import RACE_TYPES, TYPE_KEYS, add_levels_and_type, distribution_by_type, level, level_dict, pedigree_neutral, race_type  # noqa: E402
 
 
 class TestLevel:
@@ -47,3 +47,17 @@ class TestFrames:
         dist = distribution_by_type(out, ["x_slope"])
         assert [r["type"] for r in dist["x_slope"]] == TYPE_KEYS
         assert next(r for r in dist["x_slope"] if r["type"] == "1")["p50"] == pytest.approx(1.0)
+
+
+class TestPerAxisNeutral:
+    def test_dict_neutral_per_axis(self):
+        # ラップだけ閾値を大きくすると、ラップが中間になって境目になる
+        r = race_type(-1.0, 1.0, -1.0, {"x_agari": 0.3, "x_lap": 1.5, "x_time": 0.3})
+        assert r["key"] == "mid1" and r["mids"] == ["ラップ"]
+
+    def test_pedigree_neutral_and_levels(self):
+        base = pd.DataFrame({"x_agari": [-2.0, 0.0, 2.0], "x_lap": [-1.0, 0.0, 1.0], "x_time": [0.0, 0.0, 0.0]})
+        neutral = pedigree_neutral(base, ["x_agari", "x_lap", "x_time"])
+        assert neutral["x_agari"] == pytest.approx(0.5) and neutral["x_time"] == 0.0
+        out = add_levels_and_type(base, ["x_agari", "x_lap"], neutral)
+        assert level_dict(out.iloc[2], ["x_agari", "x_lap"]) == {"x_agari": 1, "x_lap": 1}

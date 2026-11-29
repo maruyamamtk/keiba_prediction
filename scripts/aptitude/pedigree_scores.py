@@ -40,7 +40,14 @@ from aptitude_model import (  # noqa: E402
     prepare_pooled,
     split_half_reliability,
 )
-from aptitude_types import TYPE_KEYS, add_levels_and_type, distribution_by_type, type_definitions  # noqa: E402
+from aptitude_types import (  # noqa: E402
+    TYPE_KEYS,
+    add_levels_and_type,
+    distribution_by_type,
+    level_dict,
+    pedigree_neutral,
+    type_definitions,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +84,7 @@ def to_effect(df: pd.DataFrame, x_sd: pd.Series, base_mask: pd.Series) -> pd.Dat
     return out
 
 
-def summarize_category(scores: pd.DataFrame, name_col: str, cat: str) -> dict:
+def summarize_category(scores: pd.DataFrame, name_col: str, cat: str, neutral: dict[str, float]) -> dict:
     base = scores[scores["n_runs"] >= MIN_RUNS]
     types = {}
     for key in TYPE_KEYS:
@@ -93,11 +100,12 @@ def summarize_category(scores: pd.DataFrame, name_col: str, cat: str) -> dict:
         "min_runs": MIN_RUNS,
         "n_base": int(len(base)),
         "n_all": int(len(scores)),
+        "neutral": neutral,
         "types": types,
         "distribution": distribution_by_type(base, AXES),
         "major": [
             {"name": r[name_col], "n_runs": int(r["n_runs"]), "type_key": r["type_key"], "type_cands": list(r["type_cands"]),
-             "type_mids": list(r["type_mids"]), **{a: round(float(r[a]), 2) for a in AXES}}
+             "type_mids": list(r["type_mids"]), "levels": level_dict(r, AXES), **{a: round(float(r[a]), 2) for a in AXES}}
             for _, r in major.iterrows()
         ],
     }
@@ -107,12 +115,11 @@ def run(df: pd.DataFrame, target: str = "idm", mode: str = "pooled") -> tuple[pd
     """mode: "pooled" = 産駒の全出走をそのまま比べる（既定） / "within" = 同じ産駒の中で比べる"""
     col, scale, unit = TARGETS[target]
     centered = prepare_pooled(df, col, scale=scale) if mode == "pooled" else center_within_horse(df, col, scale=scale)
-    # 表で「—」・高低で「中間」にする閾値: 同じ馬の中での出来のばらつき（標準偏差）の 3%
-    neutral = round(0.03 * centered.attrs["dev_sd"], 3)
     x_sd = df[AXES].std()
     tables = []
     report = {"axes": AXES, "axis_labels": AXIS_LABELS, "axis_units": AXIS_UNITS, "race_types": type_definitions(),
-              "target": target, "unit": unit, "mode": mode, "neutral": neutral, "entities": {}}
+              "target": target, "unit": unit, "mode": mode, "entities": {},
+              "neutral_rule": "そのカテゴリの父馬（母父馬）どうしの値のばらつき（標準偏差）の 0.25 倍"}
     for entity, (name_col, line_col) in ENTITIES.items():
         logger.info("fit %s", entity)
         res = fit_hierarchy(centered, name_col, line_col, CATEGORIES)
@@ -121,9 +128,12 @@ def run(df: pd.DataFrame, target: str = "idm", mode: str = "pooled") -> tuple[pd
             rel[cat] = split_half_reliability(centered[centered["category"] == cat], name_col, CONDITION_AXES, 400).round(2).to_dict()
         ent = {"reliability": rel, "categories": {}}
         for cat in CATEGORIES:
-            scores = to_effect(res[cat], x_sd, res[cat]["n_runs"] >= MIN_RUNS)
+            base_mask = res[cat]["n_runs"] >= MIN_RUNS
+            scores = to_effect(res[cat], x_sd, base_mask)
+            # 中間の閾値: このカテゴリの父馬（産駒100走以上）どうしのばらつきの 0.25 倍（軸ごと）
+            neutral = pedigree_neutral(scores[base_mask.to_numpy()], AXES)
             scores = add_levels_and_type(scores, AXES, neutral)
-            ent["categories"][cat] = summarize_category(scores, name_col, cat)
+            ent["categories"][cat] = summarize_category(scores, name_col, cat, neutral)
             logger.info("%s / %s: base %d", entity, cat, ent["categories"][cat]["n_base"])
             t = scores.rename(columns={name_col: "entity_name", line_col: "line_code"})
             t["entity_type"], t["category"] = entity, cat

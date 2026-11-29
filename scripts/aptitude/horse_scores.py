@@ -42,7 +42,7 @@ from aptitude_model import (  # noqa: E402
     fit_level,
     pooled_slope,
 )
-from aptitude_types import TYPE_KEYS, add_levels_and_type, distribution_by_type, type_definitions  # noqa: E402
+from aptitude_types import TYPE_KEYS, add_levels_and_type, distribution_by_type, level_dict, type_definitions  # noqa: E402
 from pedigree_scores import CATEGORIES, CATEGORY_LABELS  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -121,7 +121,7 @@ def to_effect(scores: pd.DataFrame, x_sd: pd.Series, fit_mask: np.ndarray) -> pd
     return out
 
 
-def summarize_category(scores: pd.DataFrame, wins: pd.DataFrame, meta: pd.DataFrame, cat: str) -> dict:
+def summarize_category(scores: pd.DataFrame, wins: pd.DataFrame, meta: pd.DataFrame, cat: str, neutral: float) -> dict:
     """カテゴリ内の馬のタイプ別の集計と、重賞勝ち馬の一覧。"""
     scores = scores.set_index("horse_id").join(meta)
     base = scores[scores["n_runs"] >= MIN_RUNS_BASE]
@@ -145,6 +145,7 @@ def summarize_category(scores: pd.DataFrame, wins: pd.DataFrame, meta: pd.DataFr
         rows.append({
             "horse_id": hid, "name": hw["horse_name"].iloc[0], "sire": r["sire"], "bms": r["bms"],
             "type_key": r["type_key"], "type_cands": list(r["type_cands"]), "type_mids": list(r["type_mids"]),
+            "levels": level_dict(r, AXES),
             "n_runs": int(r["n_runs"]), "n_runs_total": int(r["n_runs_total"]),
             "wins": [{"date": str(w.race_date), "name": clean_race_name(w.race_name), "grade": w.race_class,
                       "distance": int(w.distance), "venue": w.venue_name} for w in hw.itertuples()],
@@ -155,6 +156,7 @@ def summarize_category(scores: pd.DataFrame, wins: pd.DataFrame, meta: pd.DataFr
     crosstab = [{"sire": s, "total": int(row.sum()), "counts": {k: int(row.get(k, 0)) for k in TYPE_KEYS}} for s, row in ct.head(25).iterrows()]
     return {
         "category": cat, "category_label": CATEGORY_LABELS[cat], "n_base": int(len(base)),
+        "neutral": {a: neutral for a in AXES},
         "types": types, "distribution": distribution_by_type(base, AXES), "horses": rows, "sire_crosstab": crosstab,
     }
 
@@ -208,7 +210,7 @@ def main() -> None:
         scores = category_scores(centered, glob, cat, sigma2)
         scores = to_effect(scores, x_sd, (scores["n_runs"] >= MIN_RUNS_BASE).to_numpy())
         scores = add_levels_and_type(scores, AXES, neutral)
-        categories[cat] = summarize_category(scores, wins, meta, cat)
+        categories[cat] = summarize_category(scores, wins, meta, cat, neutral)
         t = scores.assign(category=cat)
         t["type_cands"] = t["type_cands"].map(lambda v: ",".join(map(str, v)))
         t["type_mids"] = t["type_mids"].map(lambda v: ",".join(v))
@@ -220,6 +222,7 @@ def main() -> None:
         "target": args.target,
         "unit": unit,
         "neutral": neutral,
+        "neutral_rule": "同じ馬の中での出来のばらつき（標準偏差）の 3%",
         "min_runs_base": MIN_RUNS_BASE,
         "reliability": reliability,
         "race_types": type_definitions(),

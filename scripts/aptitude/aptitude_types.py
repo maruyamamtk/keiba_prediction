@@ -5,10 +5,16 @@
 - レース展開タイプ: 上がり・ラップの形・全体時計の高低の組み合わせで8タイプ。
   中間の軸が1つなら「2タイプの境目」（mid1）、2つ以上なら「はっきりしない」（unclear）
 
-neutral は「同じ馬の中での出来のばらつき（標準偏差）の 3%」。レポートの表で「—」と表示する閾値と同じ。
+neutral（中間の閾値）は、軸ごとに渡せる（float なら全軸共通、dict なら {軸: 閾値}）。
+  - 馬: 「同じ馬の中での出来のばらつき（標準偏差）の 3%」（全軸共通）
+  - 父馬・母父馬: 「そのカテゴリの父馬どうしの値のばらつき（標準偏差）の 0.25 倍」（軸ごと）。
+    父馬の値は多くの産駒の平均で幅が小さく、馬と同じ閾値ではほとんどが中間になるため
+レポートの表で「—」と表示するのは、高低が中間（0）の軸。
 """
 
 from __future__ import annotations
+
+from collections.abc import Mapping
 
 import numpy as np
 import pandas as pd
@@ -36,24 +42,28 @@ def level(value: float, neutral: float) -> int:
     return 1 if value > 0 else -1
 
 
-def race_type(agari: float, lap: float, time: float, neutral: float) -> dict:
+def _neutral_for(neutral: float | Mapping[str, float], axis: str) -> float:
+    return float(neutral[axis]) if isinstance(neutral, Mapping) else float(neutral)
+
+
+def race_type(agari: float, lap: float, time: float, neutral: float | Mapping[str, float]) -> dict:
     """上がり・ラップの形・全体時計の値からレース展開タイプを判定する。
 
     Returns:
         {"key": "1"〜"8" / "mid1" / "unclear", "cands": [当てはまりうるタイプ番号], "mids": [中間の軸名]}
     """
-    signs = {k: level(v, neutral) for (_, k, _), v in zip(TYPE_AXES, (agari, lap, time))}
+    signs = {k: level(v, _neutral_for(neutral, ax)) for (ax, k, _), v in zip(TYPE_AXES, (agari, lap, time))}
     cands = [t["id"] for t in RACE_TYPES if all(signs[k] == 0 or t[k] == signs[k] for _, k, _ in TYPE_AXES)]
     mids = [name for _, k, name in TYPE_AXES if signs[k] == 0]
     key = str(cands[0]) if len(cands) == 1 else "mid1" if len(cands) == 2 else "unclear"
     return {"key": key, "cands": cands, "mids": mids}
 
 
-def add_levels_and_type(df: pd.DataFrame, axes: list[str], neutral: float) -> pd.DataFrame:
+def add_levels_and_type(df: pd.DataFrame, axes: list[str], neutral: float | Mapping[str, float]) -> pd.DataFrame:
     """各軸の高低（{軸}_level）と展開タイプ（type_key / type_cands / type_mids）の列を加える。"""
     out = df.copy()
     for a in axes:
-        out[f"{a}_level"] = [level(v, neutral) for v in out[a]]
+        out[f"{a}_level"] = [level(v, _neutral_for(neutral, a)) for v in out[a]]
     types = [race_type(r.x_agari, r.x_lap, r.x_time, neutral) for r in out[["x_agari", "x_lap", "x_time"]].itertuples()]
     out["type_key"] = [t["key"] for t in types]
     out["type_cands"] = [t["cands"] for t in types]
@@ -76,6 +86,16 @@ def distribution_by_type(df: pd.DataFrame, axes: list[str]) -> dict[str, list[di
                          **{f"p{p}": round(float(x), 3) for p, x in zip((10, 25, 50, 75, 90), q)}})
         out[a] = rows
     return out
+
+
+def pedigree_neutral(base: pd.DataFrame, axes: list[str], k: float = 0.25) -> dict[str, float]:
+    """父馬・母父馬用の中間の閾値: 対象の個体どうしの値のばらつき（標準偏差）の k 倍（軸ごと）。"""
+    return {a: round(float(base[a].std() * k), 3) for a in axes}
+
+
+def level_dict(row: Mapping, axes: list[str]) -> dict[str, int]:
+    """JSON 用: {軸: 高低}。"""
+    return {a: int(row[f"{a}_level"]) for a in axes}
 
 
 def type_definitions() -> list[dict]:
