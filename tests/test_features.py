@@ -3449,12 +3449,6 @@ class TestGradeTEFeature:
         assert "race_class in ('Open', 'Listed')" in section
         assert "race_class in ('OP', 'L')" not in section
 
-    def test_sql_has_is_special_race_feature(self):
-        """特別競走フラグを race_info から特徴量に出していること（Issue #470）"""
-        content = SQL_TEMPLATE_PATH.read_text(encoding="utf-8")
-        base = content[content.find("temp_base_race_entries as ("):content.find("temp_past_race_features as (")]
-        assert "cast(r_i.is_special_race as int64) as is_special_race" in base
-
     def test_sql_grade_te_window_excludes_current_row(self):
         """grade_te_pre のウィンドウ関数が当日行を除外（1 PRECEDING）していること"""
         content = SQL_TEMPLATE_PATH.read_text(encoding="utf-8")

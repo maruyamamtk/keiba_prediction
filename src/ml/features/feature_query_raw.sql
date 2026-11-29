@@ -34,7 +34,6 @@ with temp_race_horse_count as (
     ,r_i.direction
     ,r_i.age_condition
     ,r_i.race_class
-    ,cast(r_i.is_special_race as int64) as is_special_race                                              -- 特別競走（Issue #470）
     ,coalesce(t_r_h_c.num_horses, r_i.num_horses) as num_horses
     -- 出走馬に関する情報
     ,h_r.horse_id
