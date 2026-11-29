@@ -96,6 +96,13 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
 .count { font-size: .8rem; color: var(--ink-2); }
 .err { color: var(--left); }
+.type-chip { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.type-chip .no { font-family: var(--font-mono); font-weight: 700; border: 1px solid var(--ink); border-radius: 4px; padding: 0 4px; font-size: .72rem; }
+.type-chip.mid .no { border-style: dashed; border-color: var(--ink-2); color: var(--ink-2); }
+.type-chip .nm { font-size: .76rem; }
+.type-chip.mid .nm { color: var(--ink-2); }
+tr.type-row { cursor: pointer; }
+tr.type-row:hover td, tr.type-row[aria-selected="true"] td { background: color-mix(in oklab, var(--accent) 12%, var(--panel)); }
 .dist-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 12px; }
 .dist { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
 .dist.ref { opacity: .62; }
@@ -168,9 +175,16 @@ td.def { white-space: normal; min-width: 14em; }
     </section>
 
     <section>
+      <h2>レース展開の8タイプ</h2>
+      <p class="note">上がり・ラップの形・全体時計の3軸の向きで、得意なレース展開を8つに分けたものです（クラスタとは別の分け方です）。値の大きさが <span class="neutral-v">0.3</span> 未満の軸（表で「—」の軸）は「中間」として扱い、当てはまりうるタイプを並べて表示します。中間の軸が2つ以上ある馬は「はっきりしない」です。行をクリックすると、下の一覧をそのタイプで絞り込めます。</p>
+      <div class="table-scroll short" id="h-types"></div>
+    </section>
+
+    <section>
       <h2>どの馬がどのクラスタか</h2>
       <div class="controls" style="position:static;border:0;padding:0">
         <div class="seg" id="h-cl-seg" role="group" aria-label="クラスタで絞り込み"></div>
+        <div class="seg" id="h-type-seg" role="group" aria-label="タイプで絞り込み"></div>
         <input type="search" id="h-q" placeholder="馬名・父・母父で検索" aria-label="馬名・父・母父で検索">
         <label class="check"><input type="checkbox" id="h-g1"> G1 勝ち馬だけ</label>
         <span class="count" id="h-count"></span>
@@ -256,7 +270,7 @@ td.def { white-space: normal; min-width: 14em; }
   let DATA = {};
   let NEUTRAL = 0.3, SCALE = 3;  // 「—」の閾値と、色・棒の最大に使う値（物差しごとに切り替える）
   const HORSE_CATS = ["turf_sprint", "turf_mile", "turf_intermediate", "turf_long", "dirt_sprint", "dirt_middle_long"];
-  const state = { measure: "idm", tab: "horse", entity: "sire", cat: "turf_intermediate", hcat: "turf_intermediate", hcl: "all", q: "", g1: false };
+  const state = { htype: "all", measure: "idm", tab: "horse", entity: "sire", cat: "turf_intermediate", hcat: "turf_intermediate", hcl: "all", q: "", g1: false };
   let P = null, H = null;
 
   const $ = (id) => document.getElementById(id);
@@ -361,6 +375,41 @@ td.def { white-space: normal; min-width: 14em; }
   }
   const distLegend = `<span><svg width="70" height="14" aria-hidden="true"><line x1="2" x2="68" y1="7" y2="7" stroke="var(--ink-2)" stroke-width="2"/><rect x="20" y="1" width="30" height="12" rx="2" fill="var(--ink-2)" fill-opacity=".3" stroke="var(--ink-2)"/><line x1="33" x2="33" y1="0" y2="14" stroke="var(--ink-2)" stroke-width="2.5"/><circle cx="42" cy="7" r="3.5" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.5"/></svg>線 = 10〜90%、箱 = 25〜75%、縦線 = 中央値、○ = 平均</span><span>対象はクラスタリングに使った個体。図の上にカーソルを置くと値が出ます</span>`;
 
+  // ---------- レース展開の8タイプ ----------
+  // a: 上がり（-1 速い / +1 かかる）、l: ラップの形（-1 後傾 / +1 前傾）、t: 全体時計（-1 速い / +1 かかる）
+  const TYPES = [
+    { id: 1, a: -1, l: -1, t: -1, name: "高速馬場の瞬発力勝負", desc: "速い馬場で道中は落ち着き、最後は切れ味比べ" },
+    { id: 2, a: -1, l: -1, t: 1, name: "超スローの上がり勝負", desc: "前半が極端に遅く、全体時計は遅いのに上がりだけ速い" },
+    { id: 3, a: -1, l: 1, t: -1, name: "高速持続", desc: "前半から速く、最後も落ちない" },
+    { id: 4, a: -1, l: 1, t: 1, name: "中盤が緩む流れ", desc: "前半は速いが中盤で緩み、最後は速い（めったにない形）" },
+    { id: 5, a: 1, l: 1, t: -1, name: "速い馬場のハイペース消耗戦", desc: "前半から飛ばし最後は脚が上がるが、全体時計は速い" },
+    { id: 6, a: 1, l: 1, t: 1, name: "タフな消耗戦", desc: "道悪や力の要る馬場でのハイペース" },
+    { id: 7, a: 1, l: -1, t: 1, name: "重い馬場の力比べ", desc: "道中は遅く、最後も時計がかかる" },
+    { id: 8, a: 1, l: -1, t: -1, name: "ロングスパート戦", desc: "前半は遅いが中盤から速くなり、上がりがかかる（めったにない形）" },
+  ];
+  const TYPE_AXES = [["x_agari", "a", "上がり"], ["x_lap", "l", "ラップ"], ["x_time", "t", "時計"]];
+  function typeOf(r) {
+    const sg = TYPE_AXES.map(([ax]) => (Math.abs(r[ax]) < NEUTRAL ? 0 : Math.sign(r[ax])));
+    const cands = TYPES.filter((T) => TYPE_AXES.every(([, k], i) => sg[i] === 0 || T[k] === sg[i]));
+    const mids = TYPE_AXES.filter((_, i) => sg[i] === 0).map(([, , nm]) => nm);
+    return { cands, mids, key: cands.length === 1 ? String(cands[0].id) : cands.length === 2 ? "mid1" : "unclear" };
+  }
+  function typeHtml(r) {
+    const { cands, mids } = typeOf(r);
+    if (cands.length === 1) return `<span class="type-chip"><span class="no">${cands[0].id}</span><span class="nm">${cands[0].name}</span></span>`;
+    if (cands.length === 2) return `<span class="type-chip mid" title="${mids.join("・")}が中間"><span class="no">${cands[0].id}/${cands[1].id}</span><span class="nm">（${mids.join("・")}は中間）</span></span>`;
+    return `<span class="type-chip mid" title="${mids.join("・")}が中間"><span class="no">—</span><span class="nm">はっきりしない（${mids.join("・")}が中間）</span></span>`;
+  }
+  function renderTypes(S) {
+    const counts = {}; S.horses.forEach((h) => { const k = typeOf(h).key; counts[k] = (counts[k] || 0) + 1; });
+    const row = (key, chip, desc, cond) => `<tr class="type-row" data-type="${key}" aria-selected="${state.htype === key}"><td>${chip}</td><td class="def">${desc}</td><td>${cond}</td><td class="n">${counts[key] || 0}</td></tr>`;
+    const sideW = (k, v) => ({ a: ["上がり速い", "上がりかかる"], l: ["後傾", "前傾"], t: ["時計速い", "時計かかる"] }[k][v > 0 ? 1 : 0]);
+    $("h-types").innerHTML = `<table><thead><tr><th>タイプ</th><th>どんな流れか</th><th>軸の向き</th><th>重賞勝ち馬</th></tr></thead><tbody>${
+      TYPES.map((T) => row(String(T.id), `<span class="type-chip"><span class="no">${T.id}</span><span class="nm">${T.name}</span></span>`, T.desc, `${sideW("a", T.a)} × ${sideW("l", T.l)} × ${sideW("t", T.t)}`)).join("")
+    }${row("mid1", '<span class="type-chip mid"><span class="no">○/○</span><span class="nm">2タイプの境目</span></span>', "3軸のうち1つが中間。当てはまりうる2タイプを表示", "—")}${
+      row("unclear", '<span class="type-chip mid"><span class="no">—</span><span class="nm">はっきりしない</span></span>', "3軸のうち2つ以上が中間", "—")}</tbody></table>`;
+  }
+
   // ---------- 重賞勝ち馬 ----------
   function g1count(h) { return h.wins.filter((w) => w.grade === "G1").length; }
   function winsHtml(h) {
@@ -399,6 +448,10 @@ td.def { white-space: normal; min-width: 14em; }
       }).join("")}</tr>`).join("")
     }</tbody></table>` : '<p class="note" style="padding:12px">このカテゴリの重賞勝ち馬はいません。</p>';
     $("h-k").innerHTML = kTable(S.k_table, S.k);
+    state.htype = "all";
+    renderTypes(S);
+    $("h-type-seg").innerHTML = [["all", "全タイプ"], ...TYPES.map((T) => [String(T.id), `タイプ${T.id}`]), ["mid1", "境目"], ["unclear", "不明"]]
+      .map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${v === "all"}">${l}</button>`).join("");
     $("h-vars").innerHTML = varsTable(H.cluster_axes, H.reliability, S.weights, H.x_sd);
     $("h-dist-legend").innerHTML = distLegend;
     $("h-dist").innerHTML = distPanels(S.distribution, S.clusters, H.cluster_axes);
@@ -410,19 +463,21 @@ td.def { white-space: normal; min-width: 14em; }
     const rows = S.horses
       .filter((h) => state.hcl === "all" || h.cluster === +state.hcl)
       .filter((h) => !state.g1 || g1count(h) > 0)
+      .filter((h) => state.htype === "all" || typeOf(h).key === state.htype)
       .filter((h) => !q || [h.name, h.sire, h.bms].some((s) => String(s ?? "").toLowerCase().includes(q)))
       .sort((a, b) => a.cluster - b.cluster || g1count(b) - g1count(a) || b.wins.length - a.wins.length || a.name.localeCompare(b.name, "ja"));
     $("h-count").textContent = `${rows.length} 頭`;
-    const head = `<tr><th class="first">クラスタ</th><th>所属確率</th><th>馬名</th><th>父</th><th>母父</th><th>このカテゴリの重賞勝ち</th><th>出走</th>${clusterAxes().map((a) => axHead(a)).join("")}${refAxes().map((a) => axHead(a, true)).join("")}</tr>`;
+    const head = `<tr><th class="first">クラスタ</th><th>所属確率</th><th>レース展開のタイプ</th><th>馬名</th><th>父</th><th>母父</th><th>このカテゴリの重賞勝ち</th><th>出走</th>${clusterAxes().map((a) => axHead(a)).join("")}${refAxes().map((a) => axHead(a, true)).join("")}</tr>`;
     const body = rows.map((h) => `<tr>
       <td class="first">${clNo(h.cluster)}</td>
       <td class="n">${Math.round(h.prob * 100)}%</td>
+      <td>${typeHtml(h)}</td>
       <td><b>${esc(h.name)}</b>${h.n_runs < 5 ? '<span class="tag" title="このカテゴリの出走が少なく、条件軸はほぼ馬全体（と血統）の値">出走少</span>' : ""}</td>
       <td>${esc(h.sire)}</td><td>${esc(h.bms)}</td>
       <td class="wins">${winsHtml(h)}</td>
       <td class="n">${h.n_runs}</td>
       ${clusterAxes().map((a) => axCell(a, h[a])).join("")}${refAxes().map((a) => axCell(a, h[a]).replace('<td class="ax"', '<td class="ax" style="opacity:.6"')).join("")}</tr>`).join("");
-    $("h-table").innerHTML = `<table><thead>${head}</thead><tbody>${body || `<tr><td colspan="${7 + AXES.length}" class="note">条件に合う馬はいません。検索語かクラスタの絞り込みを変えてください。</td></tr>`}</tbody></table>`;
+    $("h-table").innerHTML = `<table><thead>${head}</thead><tbody>${body || `<tr><td colspan="${8 + AXES.length}" class="note">条件に合う馬はいません。検索語・クラスタ・タイプの絞り込みを変えてください。</td></tr>`}</tbody></table>`;
   }
 
   function initHorse() {
@@ -433,6 +488,14 @@ td.def { white-space: normal; min-width: 14em; }
       $("h-cl-seg").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.v === state.hcl));
       renderHorseTable();
     });
+    const setType = (v) => {
+      state.htype = v;
+      $("h-type-seg").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.v === v));
+      $("h-types").querySelectorAll("tr.type-row").forEach((x) => x.setAttribute("aria-selected", x.dataset.type === v));
+      renderHorseTable();
+    };
+    $("h-type-seg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setType(b.dataset.v); });
+    $("h-types").addEventListener("click", (e) => { const r = e.target.closest("tr.type-row"); if (r) setType(state.htype === r.dataset.type ? "all" : r.dataset.type); });
     $("h-q").addEventListener("input", (e) => { state.q = e.target.value.trim(); renderHorseTable(); });
     $("h-g1").addEventListener("change", (e) => { state.g1 = e.target.checked; renderHorseTable(); });
     $("h-rel").innerHTML = relTable([["馬（全出走）", H.reliability]]);
@@ -468,8 +531,8 @@ td.def { white-space: normal; min-width: 14em; }
     $("p-dist").innerHTML = distPanels(s.distribution, s.clusters, cax);
     $("p-major-title").textContent = `主要な${name}の8軸`;
     const major = [...s.major].sort((a, b) => a.cluster - b.cluster || b.n_runs - a.n_runs);
-    $("p-major").innerHTML = `<table><thead><tr><th class="first">クラスタ</th><th>所属確率</th><th>${name}</th><th>産駒の出走</th>${cax.map((a) => axHead(a)).join("")}${rax.map((a) => axHead(a, true)).join("")}</tr></thead><tbody>${
-      major.map((r) => `<tr><td class="first">${clNo(r.cluster)}</td><td class="n">${Math.round(r.prob * 100)}%</td><td><b>${esc(r.name)}</b></td><td class="n">${r.n_runs.toLocaleString()}</td>${cax.map((a) => axCell(a, r[a])).join("")}${rax.map((a) => axCell(a, r[a]).replace('<td class="ax"', '<td class="ax" style="opacity:.6"')).join("")}</tr>`).join("")
+    $("p-major").innerHTML = `<table><thead><tr><th class="first">クラスタ</th><th>所属確率</th><th>レース展開のタイプ</th><th>${name}</th><th>産駒の出走</th>${cax.map((a) => axHead(a)).join("")}${rax.map((a) => axHead(a, true)).join("")}</tr></thead><tbody>${
+      major.map((r) => `<tr><td class="first">${clNo(r.cluster)}</td><td class="n">${Math.round(r.prob * 100)}%</td><td>${typeHtml(r)}</td><td><b>${esc(r.name)}</b></td><td class="n">${r.n_runs.toLocaleString()}</td>${cax.map((a) => axCell(a, r[a])).join("")}${rax.map((a) => axCell(a, r[a]).replace('<td class="ax"', '<td class="ax" style="opacity:.6"')).join("")}</tr>`).join("")
     }</tbody></table>`;
     $("p-rel").innerHTML = relTable([["父馬", P.entities.sire.reliability.global], ["母父馬", P.entities.broodmare_sire.reliability.global]]);
     $("p-k").innerHTML = kTable(s.k_table, s.k);
