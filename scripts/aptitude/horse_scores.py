@@ -1,18 +1,20 @@
-"""馬ごとの適性タイプの推定と、コース×距離帯ごとのクラスタリング（Issue #475 の先行版・重賞勝ち馬のレビュー用）。
+"""馬ごとの9軸の適性スコアと、高低・レース展開タイプ（Issue #475）。
 
-1. 父馬・母父馬の8軸スコア（カテゴリ共通）を推定する（cluster_pedigree と同じ方法）
+クラスタリングはやめた（2026-11-29）。代わりに、軸ごとの高低（低 / 中間 / 高）と、上がり・ラップの形・全体時計の
+高低によるレース展開タイプを出す（aptitude_types.py）。#476 の Target Encoding のキーに使う。
+
+1. 父馬・母父馬の9軸スコア（カテゴリ共通）を「同じ馬の中で比べる」方式で推定する
+   （レポート用の pedigree_scores.py は「産駒の全出走を比べる」方式。馬の事前分布には、馬と同じ方式の値を使う）
 2. 馬ごとの事前分布 = 父馬 : 母父馬 = 2 : 1 の加重平均（血量 1/2 と 1/4 に合わせた暫定値）
-3. 馬自身の全出走（レース後 IDM を馬ごとに中心化）で事前分布を更新する（経験ベイズ）＝ 馬の8軸（カテゴリ共通）
+3. 馬自身の全出走（同じ馬の中で中心化）で事前分布を更新する（経験ベイズ）＝ 馬の9軸（カテゴリ共通）
 4. カテゴリ（芝 短/マイル/中/長・ダ 短/中長）ごとに、そのカテゴリの出走だけで条件軸
-   （上がり・ペース・坂・回り・直線長）を推定し直す。出走が少なければ 3 の値に寄せる。
+   （上がり・ラップの形・全体時計・坂・回り・直線長）を推定し直す。出走が少なければ 3 の値に寄せる。
    成長型・芝ダ・距離は 3 の値をそのまま使う
-5. クラスタリングの入力は成長型と条件軸の6軸（芝ダ・距離はカテゴリ分けに使ったので入れない）
-6. カテゴリごとに、そのカテゴリで MIN_RUNS_FIT 走以上の馬で GMM を学習し、
-   2020年以降の重賞勝ち馬を「勝った重賞のカテゴリ」に割り当てる（複数カテゴリで勝てばそれぞれに出る）
+5. 高低とタイプを判定し、2020年以降の重賞勝ち馬を「勝った重賞のカテゴリ」に表示する
 
 使い方:
-    .venv/bin/python scripts/aptitude/cluster_horses.py --project-id <PROJECT_ID> \
-        --end-date 2026-11-29 --out-json <horse_clusters.json>
+    .venv/bin/python scripts/aptitude/horse_scores.py --project-id <PROJECT_ID> \
+        --end-date 2026-11-29 --target idm --out-json <出力先>/horse_scores_idm.json
 """
 
 from __future__ import annotations
@@ -40,20 +42,16 @@ from aptitude_model import (  # noqa: E402
     fit_level,
     pooled_slope,
 )
-from cluster_pedigree import CATEGORIES, CATEGORY_LABELS, choose_k, cluster_distribution, label_cluster, winsorize  # noqa: E402
+from aptitude_types import TYPE_KEYS, add_levels_and_type, distribution_by_type, type_definitions  # noqa: E402
+from pedigree_scores import CATEGORIES, CATEGORY_LABELS  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
 SQL_DIR = Path(__file__).resolve().parent / "sql"
 SIRE_WEIGHT = 2 / 3  # 父馬 : 母父馬 = 2 : 1
-MIN_RUNS_FIT = 8  # カテゴリ内の出走数
+MIN_RUNS_BASE = 8  # 平均的な馬の基準と分布の集計に使う馬: カテゴリ内の出走数
 MIN_RUNS_RELIABILITY = 30
 GRADED_SINCE = "2020-01-01"
-MIN_ARI = 0.7  # 安定性がこれ以上の K の中で BIC 最小を選ぶ（なければ BIC 最小）
-# カテゴリ内のクラスタリングに使う軸。芝ダ・距離はカテゴリ分けそのものに使った軸なので入れない。
-# 入れると、芝の一流馬（ダートを走らず血統の値のまま）と、ダートを試して失敗した馬の差が「芝ダ」に出て、
-# カテゴリ内の走り方の違いより強くクラスタを分けてしまう。表には参考として残す
-CLUSTER_AXES = ["x_growth"] + CONDITION_AXES
 
 GRADED_SQL = """
 select rr.horse_id, any_value(rr.horse_name) as horse_name, r.race_date, r.race_name, r.race_class,
@@ -106,7 +104,7 @@ def run_split_reliability(centered: pd.DataFrame, base: np.ndarray, sigma2: floa
 
 
 def category_scores(centered: pd.DataFrame, glob: pd.DataFrame, cat: str, sigma2: float) -> pd.DataFrame:
-    """カテゴリ内の馬の8軸。条件軸はカテゴリ内の出走で推定し直し（馬全体の値に縮約）、残りは馬全体の値。"""
+    """カテゴリ内の馬の9軸。条件軸はカテゴリ内の出走で推定し直し（馬全体の値に縮約）、残りは馬全体の値。"""
     sub = centered[centered["category"] == cat]
     lv = fit_level(sub, "horse_id", EST_CONDITION_AXES, glob, sigma2, prior_key="horse_id")
     fixed = [a for a in AXES if a not in CONDITION_AXES]
@@ -114,7 +112,7 @@ def category_scores(centered: pd.DataFrame, glob: pd.DataFrame, cat: str, sigma2
 
 
 def to_effect(scores: pd.DataFrame, x_sd: pd.Series, fit_mask: np.ndarray) -> pd.DataFrame:
-    """傾き → 「条件が ±1σ 変わったときの IDM の差」に換算し、カテゴリ内の平均的な馬を 0 にそろえる。"""
+    """傾き → 「条件が ±1σ 変わったときの出来の差」に換算し、カテゴリ内の平均的な馬を 0 にそろえる。"""
     out = scores.copy()
     w = out.loc[fit_mask, "n_runs"].to_numpy()
     for a in AXES:
@@ -123,78 +121,41 @@ def to_effect(scores: pd.DataFrame, x_sd: pd.Series, fit_mask: np.ndarray) -> pd
     return out
 
 
-def cluster_category(scores: pd.DataFrame, weight: np.ndarray, wins: pd.DataFrame, meta: pd.DataFrame, cat: str) -> dict:
-    fit_mask = (scores["n_runs"] >= MIN_RUNS_FIT).to_numpy()
-    x_raw = winsorize(scores[CLUSTER_AXES].to_numpy(), fit_mask)
-    sd = x_raw[fit_mask].std(0)
-    x_all = x_raw / sd * weight
-    x_fit = x_all[fit_mask]
-    k, k_table, gm = choose_k(x_fit, min_ari=MIN_ARI)
-    order = np.argsort(-np.bincount(gm.predict(x_fit), minlength=k))
-    proba = gm.predict_proba(x_all)[:, order]
-    scores = scores.assign(cluster=proba.argmax(1), cluster_prob=proba.max(1)).set_index("horse_id").join(meta)
-
+def summarize_category(scores: pd.DataFrame, wins: pd.DataFrame, meta: pd.DataFrame, cat: str) -> dict:
+    """カテゴリ内の馬のタイプ別の集計と、重賞勝ち馬の一覧。"""
+    scores = scores.set_index("horse_id").join(meta)
+    base = scores[scores["n_runs"] >= MIN_RUNS_BASE]
     cat_wins = wins[wins["category"] == cat]
     graded = scores.loc[scores.index.intersection(cat_wins["horse_id"].unique())]
-    fitted = scores[fit_mask]
-    idm_sd = fitted[AXES].std()
-    logger.info("%s: K=%d fit=%d graded=%d %s", cat, k, len(fitted), len(graded), [(r["k"], r["ari"]) for r in k_table])
+    logger.info("%s: base=%d graded=%d", cat, len(base), len(graded))
 
     all_sires = graded["sire"].value_counts()
-    clusters = []
-    for c in range(k):
-        mem_all = fitted[fitted["cluster"] == c]
-        mem_g = graded[graded["cluster"] == c]
-        center = {a: float(mem_all[a].median()) for a in AXES}  # 中央値（外れ値に引っ張られないように）
-        # 名前は「各軸のばらつきに対してどれだけ偏っているか」で付ける
-        clusters.append(
-            {
-                "id": int(c),
-                "label": label_cluster({a: center[a] / idm_sd[a] for a in CLUSTER_AXES}),
-                "size_all": int(len(mem_all)),
-                "size_graded": int(len(mem_g)),
-                "center_idm": center,
-                "top_sires": [
-                    {"name": s, "n": int(n), "of": int(all_sires[s]), "share": round(n / all_sires[s], 2)}
-                    for s, n in mem_g["sire"].value_counts().head(10).items()
-                ],
-            }
-        )
+    types = {}
+    for key in TYPE_KEYS:
+        mem_g = graded[graded["type_key"] == key]
+        types[key] = {
+            "n_base": int((base["type_key"] == key).sum()),
+            "n_graded": int(len(mem_g)),
+            "top_sires": [{"name": s, "n": int(n), "of": int(all_sires[s])} for s, n in mem_g["sire"].value_counts().head(8).items()],
+        }
 
     rows = []
     for hid, r in graded.iterrows():
         hw = cat_wins[cat_wins["horse_id"] == hid].sort_values(["race_class", "race_date"], ascending=[True, False])
-        rows.append(
-            {
-                "horse_id": hid,
-                "name": hw["horse_name"].iloc[0],
-                "sire": r["sire"],
-                "bms": r["bms"],
-                "cluster": int(r["cluster"]),
-                "prob": round(float(r["cluster_prob"]), 2),
-                "n_runs": int(r["n_runs"]),
-                "n_runs_total": int(r["n_runs_total"]),
-                "wins": [
-                    {"date": str(w.race_date), "name": clean_race_name(w.race_name), "grade": w.race_class, "distance": int(w.distance), "venue": w.venue_name}
-                    for w in hw.itertuples()
-                ],
-                **{a: round(float(r[a]), 2) for a in AXES},
-            }
-        )
-    ct = graded.groupby(["sire", "cluster"]).size().unstack(fill_value=0)
+        rows.append({
+            "horse_id": hid, "name": hw["horse_name"].iloc[0], "sire": r["sire"], "bms": r["bms"],
+            "type_key": r["type_key"], "type_cands": list(r["type_cands"]), "type_mids": list(r["type_mids"]),
+            "n_runs": int(r["n_runs"]), "n_runs_total": int(r["n_runs_total"]),
+            "wins": [{"date": str(w.race_date), "name": clean_race_name(w.race_name), "grade": w.race_class,
+                      "distance": int(w.distance), "venue": w.venue_name} for w in hw.itertuples()],
+            **{a: round(float(r[a]), 2) for a in AXES},
+        })
+    ct = graded.groupby(["sire", "type_key"]).size().unstack(fill_value=0)
     ct = ct.loc[ct.sum(1).sort_values(ascending=False).index] if len(ct) else ct
-    crosstab = [{"sire": s, "total": int(row.sum()), "counts": [int(row.get(c, 0)) for c in range(k)]} for s, row in ct.head(25).iterrows()]
+    crosstab = [{"sire": s, "total": int(row.sum()), "counts": {k: int(row.get(k, 0)) for k in TYPE_KEYS}} for s, row in ct.head(25).iterrows()]
     return {
-        "category": cat,
-        "category_label": CATEGORY_LABELS[cat],
-        "n_fit": int(fit_mask.sum()),
-        "k": int(k),
-        "k_table": k_table,
-        "weights": {ax: round(float(w), 3) for ax, w in zip(CLUSTER_AXES, weight)},
-        "distribution": cluster_distribution(fitted, k),
-        "clusters": clusters,
-        "horses": rows,
-        "sire_crosstab": crosstab,
+        "category": cat, "category_label": CATEGORY_LABELS[cat], "n_base": int(len(base)),
+        "types": types, "distribution": distribution_by_type(base, AXES), "horses": rows, "sire_crosstab": crosstab,
     }
 
 
@@ -206,6 +167,7 @@ def main() -> None:
     p.add_argument("--cache", type=Path)
     p.add_argument("--out-json", type=Path, required=True)
     p.add_argument("--target", choices=list(TARGETS), default="idm", help="出来の物差し（idm: レース後 IDM / pct: 着順パーセンタイル）")
+    p.add_argument("--no-upload", action="store_true")
     args = p.parse_args()
 
     from google.cloud import bigquery
@@ -231,7 +193,6 @@ def main() -> None:
     glob = fit_level(centered, "horse_id", EST_AXES, prior, sigma2, prior_key="horse_id")
     reliability = run_split_reliability(centered, base, sigma2)
     logger.info("horse reliability: %s", reliability)
-    weight = np.sqrt(np.clip([reliability[a] for a in CLUSTER_AXES], 0.05, 1.0))
 
     meta = (
         df.sort_values("race_date")
@@ -241,23 +202,27 @@ def main() -> None:
     wins = client.query(GRADED_SQL.replace("{project_id}", args.project_id).replace("{since}", GRADED_SINCE)).to_dataframe()
     x_sd = df[AXES].std()
 
-    categories = {}
+    neutral = round(0.03 * centered.attrs["dev_sd"], 3)
+    categories, tables = {}, []
     for cat in CATEGORIES:
         scores = category_scores(centered, glob, cat, sigma2)
-        fit_mask = (scores["n_runs"] >= MIN_RUNS_FIT).to_numpy()
-        scores = to_effect(scores, x_sd, fit_mask)
-        categories[cat] = cluster_category(scores, weight, wins, meta, cat)
+        scores = to_effect(scores, x_sd, (scores["n_runs"] >= MIN_RUNS_BASE).to_numpy())
+        scores = add_levels_and_type(scores, AXES, neutral)
+        categories[cat] = summarize_category(scores, wins, meta, cat)
+        t = scores.assign(category=cat)
+        t["type_cands"] = t["type_cands"].map(lambda v: ",".join(map(str, v)))
+        t["type_mids"] = t["type_mids"].map(lambda v: ",".join(v))
+        tables.append(t)
 
     out = {
         "since": GRADED_SINCE,
         "end_date": args.end_date,
         "target": args.target,
         "unit": unit,
-        "neutral": round(0.03 * centered.attrs["dev_sd"], 3),
-        "min_runs_fit": MIN_RUNS_FIT,
+        "neutral": neutral,
+        "min_runs_base": MIN_RUNS_BASE,
         "reliability": reliability,
-        "weights": {a: round(float(v), 3) for a, v in zip(CLUSTER_AXES, weight)},
-        "cluster_axes": CLUSTER_AXES,
+        "race_types": type_definitions(),
         "sire_weight": round(SIRE_WEIGHT, 3),
         "x_sd": {ax: round(float(x_sd[ax]), 4) for ax in AXES},
         "n_graded_horses": int(wins["horse_id"].nunique()),
@@ -267,6 +232,15 @@ def main() -> None:
     args.out_json.parent.mkdir(parents=True, exist_ok=True)
     args.out_json.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str))
     logger.info("wrote %s", args.out_json)
+    if not args.no_upload:
+        table = pd.concat(tables, ignore_index=True)
+        keep = ["horse_id", "category", "n_runs"] + AXES + [f"{a}_level" for a in AXES] + ["type_key", "type_cands", "type_mids"]
+        table_name = "horse_aptitude" if args.target == "idm" else f"horse_aptitude_{args.target}"
+        client.load_table_from_dataframe(
+            table[keep], f"{args.project_id}.aptitude.{table_name}",
+            job_config=bigquery.LoadJobConfig(write_disposition="WRITE_TRUNCATE"),
+        ).result()
+        logger.info("loaded %d rows into aptitude.%s", len(table), table_name)
 
 
 if __name__ == "__main__":
