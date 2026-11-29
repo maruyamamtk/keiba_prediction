@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from src.models.calibration import (
+    _logit_shift_renormalize,
     apply_isotonic_calibration,
     apply_model_calibration,
     compute_calibration_metrics,
@@ -189,6 +190,61 @@ class TestFitCalibrationIsotonic:
         ece_before = compute_calibration_metrics(p_before, labels)["ece"]
         ece_after = compute_calibration_metrics(p_after, labels)["ece"]
         assert ece_after <= ece_before + 1e-9
+
+
+class TestLogitShiftRenormalization:
+    """レース内再正規化のロジットシフト方式（Issue #471）のテスト"""
+
+    # 校正値の合計が k=3 に届かない 9頭立て（少頭数で実際に起きる状況）
+    _calibrated = np.array([0.70, 0.45, 0.35, 0.30, 0.25, 0.20, 0.15, 0.10, 0.05])
+
+    def test_new_calibrator_uses_logit_renorm(self):
+        """新しくフィットした校正器は renorm='logit' を持つこと"""
+        df = TestFitCalibrationIsotonic()._overconfident_dataset()
+        assert fit_calibration_isotonic(df)["renorm"] == "logit"
+
+    def test_logit_shift_sum_and_range(self):
+        """合計 = k・各馬 (0,1)・順位保存"""
+        out = _logit_shift_renormalize(self._calibrated, 3)
+        assert out.sum() == pytest.approx(3.0, abs=1e-6)
+        assert np.all((out > 0) & (out < 1))
+        assert np.all(np.diff(out) < 0)
+
+    def test_logit_shift_raises_favorite_less_than_proportional(self):
+        """合計不足を埋めるとき、本命の上げ幅は比例配分より小さいこと（本命の過大評価の解消）"""
+        out = _logit_shift_renormalize(self._calibrated, 3)
+        proportional = self._calibrated * 3 / self._calibrated.sum()
+        assert out[0] < proportional[0]
+        assert out[0] > self._calibrated[0]
+
+    def test_logit_shift_small_field_all_one(self):
+        """頭数 ≤ k のときは全馬 1.0（従来の water-fill と同じ）"""
+        assert np.allclose(_logit_shift_renormalize(np.array([0.9, 0.5, 0.2]), 3), 1.0)
+
+    def test_logit_shift_handles_zero_and_one(self):
+        """校正値に 0 や 1 が含まれても合計 = k で有限値を返すこと"""
+        out = _logit_shift_renormalize(np.array([1.0, 0.6, 0.3, 0.0, 0.0, 0.0]), 3)
+        assert np.all(np.isfinite(out))
+        assert out.sum() == pytest.approx(3.0, abs=1e-6)
+
+    def test_legacy_calibrator_keeps_proportional(self):
+        """renorm キーのない既存モデルの校正器は従来の比例配分のまま（本番の確率を変えない）"""
+        df = TestFitCalibrationIsotonic()._overconfident_dataset()
+        calib = fit_calibration_isotonic(df)
+        legacy = {k: v for k, v in calib.items() if k != "renorm"}
+        explicit = {**calib, "renorm": "proportional"}
+        p_legacy = apply_isotonic_calibration(df, legacy)["win_place_prob"].values
+        p_explicit = apply_isotonic_calibration(df, explicit)["win_place_prob"].values
+        p_logit = apply_isotonic_calibration(df, calib)["win_place_prob"].values
+        assert np.allclose(p_legacy, p_explicit)
+        assert not np.allclose(p_legacy, p_logit)
+
+    def test_unknown_renorm_raises(self):
+        """未知の renorm 指定はエラーにすること（設定ミスで黙って別方式を使わない）"""
+        df = TestFitCalibrationIsotonic()._overconfident_dataset(n_races=20)
+        calib = {**fit_calibration_isotonic(df), "renorm": "foo"}
+        with pytest.raises(ValueError):
+            apply_isotonic_calibration(df, calib)
 
 
 class TestApplyModelCalibration:

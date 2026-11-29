@@ -21,7 +21,7 @@ import logging
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize_scalar
+from scipy.optimize import brentq, minimize_scalar
 from sklearn.isotonic import IsotonicRegression
 
 logger = logging.getLogger(__name__)
@@ -57,6 +57,36 @@ def _water_fill(p: np.ndarray, probs: np.ndarray) -> np.ndarray:
         else:
             probs[mask_under] += excess * p[mask_under] / p_under_sum
     return np.clip(probs, 0.0, 1.0)
+
+
+def _logit_shift_renormalize(calibrated: np.ndarray, k: float) -> np.ndarray:
+    """ロジット空間で全馬に同じ量 c を足し、合計 = k に合わせる（Issue #471）。
+
+    p_i' = sigmoid(logit(p_i) + c) とし、Σp_i' = k となる c を求める。比例配分
+    （p_i × k/Σp）と違い、確率が高い馬ほど動きが小さい（dp = p(1-p)·dc）。
+    少頭数では校正値の合計が k に届かず比例配分で本命まで押し上げていた
+    （10頭以下の本命: 再正規化前 +0.2pt → 比例配分後 −3.9pt）ため、その歪みを抑える。
+    単調変換なので順位は保存され、各馬は (0, 1) に収まる（water-fill 不要）。
+
+    Args:
+        calibrated: 1レース分の校正済み確率
+        k: 合計の目標値（min(n_places, 頭数)）
+
+    Returns:
+        合計 = k に再正規化した確率。頭数 ≤ k のときは全馬 1.0。
+    """
+    n = len(calibrated)
+    if k >= n:
+        return np.ones(n)
+    p = np.clip(calibrated.astype(float), 1e-6, 1.0 - 1e-6)
+    logits = np.log(p / (1.0 - p))
+
+    def excess(c: float) -> float:
+        return float((1.0 / (1.0 + np.exp(-(logits + c)))).sum() - k)
+
+    # logit ∈ [-13.8, 13.8] のため c ∈ [-30, 30] で必ず符号が変わる
+    c = brentq(excess, -30.0, 30.0, xtol=1e-10)
+    return 1.0 / (1.0 + np.exp(-(logits + c)))
 
 
 def normalize_win_place_prob(
@@ -213,7 +243,8 @@ def fit_calibration_isotonic(
 
     Returns:
         JSON 保存可能な校正器 dict
-        {"method": "isotonic", "x_thresholds": [...], "y_thresholds": [...]}。
+        {"method": "isotonic", "renorm": "logit", "x_thresholds": [...], "y_thresholds": [...]}。
+        renorm は適用時のレース内再正規化の方式（Issue #471。キーのない旧校正器は比例配分）。
         データ不足時は恒等写像（{"x_thresholds": [0, 1], "y_thresholds": [0, 1]}）を返す。
     """
     work = df[["race_id", score_col, label_col]].copy()
@@ -221,7 +252,12 @@ def fit_calibration_isotonic(
         work = work.rename(columns={score_col: "pred_score"})
     work = work[work[label_col].notna()].copy()
 
-    identity = {"method": "isotonic", "x_thresholds": [0.0, 1.0], "y_thresholds": [0.0, 1.0]}
+    identity = {
+        "method": "isotonic",
+        "renorm": "logit",
+        "x_thresholds": [0.0, 1.0],
+        "y_thresholds": [0.0, 1.0],
+    }
     if len(work) == 0 or work[label_col].nunique() < 2:
         logger.warning("アイソトニック校正フィット不可（ラベル不足）→ 恒等写像を使用")
         return identity
@@ -236,6 +272,7 @@ def fit_calibration_isotonic(
 
     calibrator = {
         "method": "isotonic",
+        "renorm": "logit",
         "x_thresholds": [float(x) for x in iso.X_thresholds_],
         "y_thresholds": [float(y) for y in iso.y_thresholds_],
     }
@@ -253,8 +290,13 @@ def apply_isotonic_calibration(
     """アイソトニック校正器を適用し、レース内 sum=k に再正規化する（Issue #416）。
 
     各馬の win_place_prob(T=1.0) に校正器（区分線形補間）を適用したうえで、レース内で
-    _water_fill により合計 = min(n_places, n) に再正規化して win_place_prob を上書きする。
+    合計 = min(n_places, n) に再正規化して win_place_prob を上書きする。
     校正写像は単調増加のためレース内順位は保存される（NDCG@3 / Recall@3 不変）。
+
+    再正規化の方式は校正器の "renorm" で決まる:
+      - "logit": ロジット空間で一律シフト（_logit_shift_renormalize・Issue #471 以降の既定）
+      - "proportional"（キーなしの旧校正器）: 比例配分 + _water_fill。既存モデルの確率は
+        戦略パラメータの前提なので、モデルを入れ替えるまで変えない。
 
     Args:
         df: race_id と pred_score カラムを持つ DataFrame
@@ -264,6 +306,9 @@ def apply_isotonic_calibration(
     Returns:
         win_place_prob カラムを上書きした DataFrame（元の DataFrame は変更しない）
     """
+    renorm = calibrator.get("renorm", "proportional")
+    if renorm not in ("logit", "proportional"):
+        raise ValueError(f"未知の再正規化方式です: renorm={renorm!r}")
     df = normalize_win_place_prob(df, temperature=1.0, n_places=n_places)
     x_thresholds = np.asarray(calibrator["x_thresholds"], dtype=float)
     y_thresholds = np.asarray(calibrator["y_thresholds"], dtype=float)
@@ -273,6 +318,8 @@ def apply_isotonic_calibration(
         calibrated = np.interp(probs.values.astype(float), x_thresholds, y_thresholds)
         n = len(calibrated)
         k = float(min(n_places, n))
+        if renorm == "logit":
+            return pd.Series(_logit_shift_renormalize(calibrated, k), index=probs.index)
         total = calibrated.sum()
         if total < 1e-12:
             base = np.full(n, 1.0 / n)
