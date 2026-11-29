@@ -3442,6 +3442,13 @@ class TestGradeTEFeature:
         assert "race_class = 'G3'" in section, \
             "temp_grade_te_pre に G3 フィルタがありません"
 
+    def test_sql_best_grade_uses_parser_values(self):
+        """過去最高グレードの OP 判定がパーサーの race_class 値（'Open' / 'Listed'）と一致すること（Issue #470）"""
+        content = SQL_TEMPLATE_PATH.read_text(encoding="utf-8")
+        section = content[content.find("temp_grade_te_pre as ("):content.find("temp_grade_te as (")]
+        assert "race_class in ('Open', 'Listed')" in section
+        assert "race_class in ('OP', 'L')" not in section
+
     def test_sql_grade_te_window_excludes_current_row(self):
         """grade_te_pre のウィンドウ関数が当日行を除外（1 PRECEDING）していること"""
         content = SQL_TEMPLATE_PATH.read_text(encoding="utf-8")

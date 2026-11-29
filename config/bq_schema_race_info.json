@@ -57,7 +57,7 @@
     "name": "race_class",
     "type": "STRING",
     "mode": "NULLABLE",
-    "description": "クラス (G1/G2/G3/OP/1600万下等)"
+    "description": "クラス (G1/G2/G3/Listed/Open/条件コード: A1=新馬, A3=未勝利, 05=1勝, 10=2勝, 16=3勝)"
   },
   {
     "name": "age_condition",
@@ -118,5 +118,17 @@
     "type": "TIMESTAMP",
     "mode": "NULLABLE",
     "description": "レコード更新日時"
+  },
+  {
+    "name": "grade_code",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "JRDBグレードコード (1=G1, 2=G2, 3=G3, 4=重賞, 5=特別, 6=リステッド, NULL=一般競走)"
+  },
+  {
+    "name": "is_special_race",
+    "type": "BOOL",
+    "mode": "NULLABLE",
+    "description": "特別競走か (グレードコードが空でない)"
   }
 ]

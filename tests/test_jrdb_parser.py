@@ -8,6 +8,7 @@ Issue #446: parse_sec_line が corner_position_1〜4 を正しく返し、他フ
 Issue #441: parse_kyf_line が blinker を仕様位置（文字位置152）から読むことを検証する。
 Issue #452: parse_kyf_line の各フィールドが JRDB KYI仕様のバイト位置どおりに読まれることを検証する。
 Issue #450: parse_sec_line が馬体重増減の「- 2」形式（符号と数字の間に空白）を負の値として読むことを検証する。
+Issue #470: parse_baa_line の race_class が条件コードに従い、グレード5（特別）を 'Listed' にしないことを検証する。
 """
 
 import sys
@@ -21,7 +22,7 @@ sys.path.insert(0, str(ROOT_DIR))
 from src.automation.data.jrdb_parser import JRDBParser
 
 
-def _make_baa_line(start_time: str = "1015") -> str:
+def _make_baa_line(start_time: str = "1015", race_condition: str = "OP", grade: str = " ") -> str:
     """
     テスト用の BAA 固定長行を生成する。
 
@@ -48,10 +49,8 @@ def _make_baa_line(start_time: str = "1015") -> str:
     direction = "2"              # 左
     inner_outer = "1"
     age_condition = "13"         # 3歳以上
-    race_condition = "OP"
     symbol = "   "               # 3バイト
     weight_type = "4"            # 定量
-    grade = " "
     race_name = "TEST RACE" + " " * 41  # 50バイト
 
     line = (
@@ -109,6 +108,56 @@ class TestParseBaaLineStartTime:
         """90バイト未満の行は None を返すこと"""
         result = JRDBParser.parse_baa_line("05260101" + "20260104" + "1015")
         assert result is None
+
+
+class TestParseBaaLineRaceClass:
+    """parse_baa_line の race_class / grade_code / is_special_race（Issue #470）"""
+
+    @pytest.mark.parametrize(
+        "grade, race_condition, expected",
+        [
+            ("1", "OP", "G1"),
+            ("2", "OP", "G2"),
+            ("3", "OP", "G3"),
+            ("6", "OP", "Listed"),
+            ("4", "OP", "Open"),   # 重賞（非G）
+            ("5", "OP", "Open"),   # オープン特別
+            (" ", "OP", "Open"),
+            ("5", "05", "05"),     # 1勝クラスの特別戦
+            ("5", "10", "10"),     # 2勝クラスの特別戦
+            ("5", "16", "16"),     # 3勝クラスの特別戦
+            (" ", "10", "10"),
+            (" ", "A3", "A3"),
+            (" ", "A1", "A1"),
+        ],
+    )
+    def test_race_class_follows_condition_code(self, grade, race_condition, expected):
+        """特別戦（グレード5）でもクラスは条件コードから決まり、'Listed' はリステッド（グレード6）だけ"""
+        result = JRDBParser.parse_baa_line(_make_baa_line(race_condition=race_condition, grade=grade))
+        assert result["race_class"] == expected
+
+    @pytest.mark.parametrize(
+        "grade, expected_code, expected_special",
+        [("5", "5", True), ("1", "1", True), ("6", "6", True), (" ", None, False)],
+    )
+    def test_grade_code_and_special_flag(self, grade, expected_code, expected_special):
+        """グレード欄の生コードと特別競走フラグを別の列で返す"""
+        result = JRDBParser.parse_baa_line(_make_baa_line(race_condition="10", grade=grade))
+        assert result["grade_code"] == expected_code
+        assert result["is_special_race"] is expected_special
+
+
+class TestRaceClassFromCodes:
+    """race_class_from_codes（Issue #470）"""
+
+    def test_none_grade_uses_condition(self):
+        assert JRDBParser.race_class_from_codes(None, "16") == "16"
+        assert JRDBParser.race_class_from_codes(None, "OP") == "Open"
+
+    def test_special_grade_never_listed(self):
+        """グレード5（特別）を 'Listed' にしない"""
+        for cond in ("05", "10", "16", "OP"):
+            assert JRDBParser.race_class_from_codes("5", cond) != "Listed"
 
 
 # ---------------------------------------------------------------------------
@@ -376,6 +425,21 @@ def _make_sec_line(
         + win_popularity  # [121:123]
         + " " * 152   # 残余パディング（200文字以上確保）
     )
+
+
+class TestParseSecLineGrade:
+    """parse_sec_line の grade（Issue #470: グレード5=特別を 'Listed' にしない）"""
+
+    @pytest.mark.parametrize(
+        "grade_code, expected",
+        [("1", "G1"), ("2", "G2"), ("3", "G3"), ("6", "Listed"), ("5", None), ("4", None), (" ", None)],
+    )
+    def test_grade_mapping(self, grade_code, expected):
+        line = _make_sec_line()
+        line = line[:61] + grade_code + line[62:]  # [61:62] グレード
+        result = JRDBParser.parse_sec_line(line)
+        assert result is not None
+        assert result["grade"] == expected
 
 
 class TestParseSecLineWinPopularity:

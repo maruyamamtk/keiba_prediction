@@ -2760,7 +2760,7 @@ with temp_race_horse_count as (
       order by unix_date(race_date)
       range between unbounded preceding and 1 preceding
     ), 0) as g3_top3_sum
-    /* 過去最高グレード（G1 > G2 > G3 > OP > その他）*/
+    /* 過去最高グレード（G1 > G2 > G3 > OP > その他）。OP はリステッドとその他のオープン（race_class の値は 'Listed' / 'Open'。Issue #470）*/
     ,case
       when countif(race_class = 'G1') over (
         partition by horse_id
@@ -2777,7 +2777,7 @@ with temp_race_horse_count as (
         order by unix_date(race_date)
         range between unbounded preceding and 1 preceding
       ) > 0 then 'G3'
-      when countif(race_class in ('OP', 'L')) over (
+      when countif(race_class in ('Open', 'Listed')) over (
         partition by horse_id
         order by unix_date(race_date)
         range between unbounded preceding and 1 preceding
