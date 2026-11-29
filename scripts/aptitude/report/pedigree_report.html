@@ -96,6 +96,15 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
 .count { font-size: .8rem; color: var(--ink-2); }
 .err { color: var(--left); }
+.dist-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 12px; }
+.dist { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
+.dist.ref { opacity: .62; }
+.dist-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.dist-head b { font-family: var(--font-display); font-size: .92rem; }
+.dist-head span { font-size: .72rem; color: var(--ink-2); }
+.dist svg { display: block; width: 100%; height: auto; }
+.dist-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: .76rem; color: var(--ink-2); align-items: center; }
+td.def { white-space: normal; min-width: 14em; }
 @media (prefers-reduced-motion: no-preference) { .fill { transition: width .2s, left .2s; } }
 </style>
 
@@ -145,6 +154,18 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
     </section>
 
     <section>
+      <h2>クラスタリングに使った変数</h2>
+      <div class="table-scroll short" id="h-vars"></div>
+      <p class="note">値はどれも「同じカテゴリの平均的な馬と比べた IDM の差」です。「典型的な幅」は値1つ分の条件の違いで、例えば直線長が +1.0 なら、最後の直線が表の長さだけ長いコースで IDM が 1.0 高くなる、という意味です。重みはクラスタリングで各変数に掛けた値（信頼性の平方根）です。</p>
+    </section>
+
+    <section>
+      <h2>変数ごとのクラスタ別の分布</h2>
+      <div class="dist-legend" id="h-dist-legend"></div>
+      <div class="dist-grid" id="h-dist"></div>
+    </section>
+
+    <section>
       <h2>どの馬がどのクラスタか</h2>
       <div class="controls" style="position:static;border:0;padding:0">
         <div class="seg" id="h-cl-seg" role="group" aria-label="クラスタで絞り込み"></div>
@@ -178,6 +199,16 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
       <h2 id="p-title">クラスタ</h2>
       <p class="note" id="p-note"></p>
       <div class="cards" id="p-cards"></div>
+    </section>
+    <section>
+      <h2>クラスタリングに使った変数</h2>
+      <div class="table-scroll short" id="p-vars"></div>
+      <p class="note">値はどれも「平均的な父馬（母父馬）と比べた、産駒の IDM の差」です。「典型的な幅」は値1つ分の条件の違いです。重みはクラスタリングで各変数に掛けた値（信頼性の平方根）です。</p>
+    </section>
+    <section>
+      <h2>変数ごとのクラスタ別の分布</h2>
+      <div class="dist-legend" id="p-dist-legend"></div>
+      <div class="dist-grid" id="p-dist"></div>
     </section>
     <section>
       <h2>2次元の配置</h2>
@@ -270,6 +301,60 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
     });
   }
 
+  // ---------- 変数の説明と分布 ----------
+  // 何と何を比べているか（値1つ分の条件の幅は x_sd から計算）
+  function contrast(a, xsd) {
+    const w = 2 * xsd[a];
+    switch (a) {
+      case "x_growth": return ["4歳以上で走ったとき と 3歳以下で走ったとき", "4歳以上 vs 3歳以下"];
+      case "x_surface": return ["ダートで走ったとき と 芝で走ったとき", "ダート vs 芝"];
+      case "x_distance": return ["距離が長いレース と 短いレース", `距離 約${Math.round(w * 400 / 10) * 10}m`];
+      case "x_agari": return ["上がりがかかったレース と 上がりが速いレース（同じ競馬場・距離・馬場の平均と比べた、上位3頭の上がり3F）", "上がり ±1σ"];
+      case "x_pace": return ["ハイペースのレース と スローのレース（同じ条件の平均と比べた、先頭の前半3F）", "ペース ±1σ"];
+      case "x_slope": return ["ゴール前に急坂があるコース と 平坦なコース", `坂の高さ 約${(w * 2).toFixed(1)}m`];
+      case "x_left": return ["左回り と 右回り", "左回り vs 右回り"];
+      case "x_straight": return ["最後の直線が長いコース と 短いコース", `直線 約${Math.round(w * 100 / 10) * 10}m`];
+    }
+  }
+  function varsTable(usedAxes, rel, weights, xsd) {
+    const order = [...usedAxes, ...AXES.filter((a) => !usedAxes.includes(a))];
+    return `<table><thead><tr><th>変数（− ⇄ +）</th><th>使用</th><th>比べている条件（+ の側 と − の側）</th><th>典型的な幅</th><th>信頼性</th><th>重み</th></tr></thead><tbody>${
+      order.map((a) => {
+        const used = usedAxes.includes(a), [def, width] = contrast(a, xsd);
+        return `<tr style="${used ? "" : "color:var(--ink-2)"}"><td><b>${SIDES[a][0]} ⇄ ${SIDES[a][1]}</b></td><td>${used ? "使用" : "参考"}</td><td class="def">${def}</td><td>${width}</td>
+          <td class="n">${(rel[a] ?? 0).toFixed(2)}</td><td class="n">${used && weights[a] != null ? weights[a].toFixed(2) : "—"}</td></tr>`;
+      }).join("")
+    }</tbody></table>`;
+  }
+  function distPanels(dist, clusters, usedAxes) {
+    const order = [...usedAxes, ...AXES.filter((a) => !usedAxes.includes(a))];
+    const W = 330, rowH = 22, top = 6, m = { l: 74, r: 10 };
+    return order.map((a) => {
+      const rows = dist[a].filter((r) => r.n > 0);
+      const lim = Math.max(1, ...rows.map((r) => Math.max(Math.abs(r.p10), Math.abs(r.p90))));
+      const L = Math.ceil(lim);
+      const H2 = top + rows.length * rowH + 22;
+      const sx = (v) => m.l + (v + L) / (2 * L) * (W - m.l - m.r);
+      let g = `<line x1="${sx(0)}" x2="${sx(0)}" y1="${top - 2}" y2="${H2 - 18}" stroke="var(--line)"/>`;
+      [-L, 0, L].forEach((t) => { g += `<text x="${sx(t)}" y="${H2 - 6}" text-anchor="${t < 0 ? "start" : t > 0 ? "end" : "middle"}" font-size="10" fill="var(--ink-2)">${t === 0 ? "0" : `${SIDES[a][t > 0 ? 1 : 0]} ${Math.abs(t)}`}</text>`; });
+      rows.forEach((r, i) => {
+        const y = top + i * rowH + rowH / 2, col = COLORS[r.cluster];
+        const tip = `クラスタ${r.cluster + 1}（${r.n}頭）\n平均 ${sideText(a, r.mean)}\n中央値 ${sideText(a, r.p50)}\n25〜75%: ${r.p25.toFixed(1)} 〜 ${r.p75.toFixed(1)}\n10〜90%: ${r.p10.toFixed(1)} 〜 ${r.p90.toFixed(1)}`;
+        g += `<g><title>${tip}</title>
+          <rect x="0" y="${y - rowH / 2}" width="${W}" height="${rowH}" fill="transparent"/>
+          <text x="0" y="${y + 4}" font-size="11" fill="var(--ink)">クラスタ${r.cluster + 1}</text>
+          <line x1="${sx(r.p10)}" x2="${sx(r.p90)}" y1="${y}" y2="${y}" stroke="${col}" stroke-width="2"/>
+          <rect x="${sx(r.p25)}" y="${y - 6}" width="${Math.max(2, sx(r.p75) - sx(r.p25))}" height="12" rx="2" fill="${col}" fill-opacity=".35" stroke="${col}" stroke-width="1.5"/>
+          <line x1="${sx(r.p50)}" x2="${sx(r.p50)}" y1="${y - 7}" y2="${y + 7}" stroke="${col}" stroke-width="2.5"/>
+          <circle cx="${sx(r.mean)}" cy="${y}" r="3.5" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.5"/></g>`;
+      });
+      const used = usedAxes.includes(a);
+      return `<div class="dist${used ? "" : " ref"}"><div class="dist-head"><b>${SIDES[a][0]} ⇄ ${SIDES[a][1]}</b><span>${used ? "クラスタリングに使用" : "参考（未使用）"}</span></div>
+        <svg viewBox="0 0 ${W} ${H2}" role="img" aria-label="${SIDES[a][0]}と${SIDES[a][1]}のクラスタ別分布">${g}</svg></div>`;
+    }).join("");
+  }
+  const distLegend = `<span><svg width="70" height="14" aria-hidden="true"><line x1="2" x2="68" y1="7" y2="7" stroke="var(--ink-2)" stroke-width="2"/><rect x="20" y="1" width="30" height="12" rx="2" fill="var(--ink-2)" fill-opacity=".3" stroke="var(--ink-2)"/><line x1="33" x2="33" y1="0" y2="14" stroke="var(--ink-2)" stroke-width="2.5"/><circle cx="42" cy="7" r="3.5" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.5"/></svg>線 = 10〜90%、箱 = 25〜75%、縦線 = 中央値、○ = 平均</span><span>対象はクラスタリングに使った個体。図の上にカーソルを置くと値が出ます</span>`;
+
   // ---------- 重賞勝ち馬 ----------
   function g1count(h) { return h.wins.filter((w) => w.grade === "G1").length; }
   function winsHtml(h) {
@@ -308,6 +393,9 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
       }).join("")}</tr>`).join("")
     }</tbody></table>` : '<p class="note" style="padding:12px">このカテゴリの重賞勝ち馬はいません。</p>';
     $("h-k").innerHTML = kTable(S.k_table, S.k);
+    $("h-vars").innerHTML = varsTable(H.cluster_axes, H.reliability, S.weights, H.x_sd);
+    $("h-dist-legend").innerHTML = distLegend;
+    $("h-dist").innerHTML = distPanels(S.distribution, S.clusters, H.cluster_axes);
     renderHorseTable();
   }
 
@@ -369,6 +457,9 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
       <ul class="list">${c.members.slice(0, 10).map((m) => `<li>${esc(m.name)} <span class="p num">${Math.round(m.prob * 100)}%</span></li>`).join("")}</ul>
     </article>`).join("");
     renderScatter(s);
+    $("p-vars").innerHTML = varsTable(cax, rel, s.weights, P.x_sd);
+    $("p-dist-legend").innerHTML = distLegend;
+    $("p-dist").innerHTML = distPanels(s.distribution, s.clusters, cax);
     $("p-major-title").textContent = `主要な${name}の8軸`;
     const major = [...s.major].sort((a, b) => a.cluster - b.cluster || b.n_runs - a.n_runs);
     $("p-major").innerHTML = `<table><thead><tr><th class="first">クラスタ</th><th>所属確率</th><th>${name}</th><th>産駒の出走</th>${cax.map((a) => axHead(a)).join("")}${rax.map((a) => axHead(a, true)).join("")}</tr></thead><tbody>${

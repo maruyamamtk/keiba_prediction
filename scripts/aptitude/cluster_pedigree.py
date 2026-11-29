@@ -150,6 +150,22 @@ def label_cluster(center: dict[str, float]) -> str:
     return f"平均的（やや{AXIS_LABELS[a][1 if v > 0 else 0]}）" if abs(v) >= LABEL_THRESHOLD / 2 else "平均的"
 
 
+def cluster_distribution(fitted: pd.DataFrame, k: int) -> dict[str, list[dict]]:
+    """軸ごと・クラスタごとの値の分布（学習に使った個体の 10/25/50/75/90 パーセンタイルと平均）。"""
+    out = {}
+    for a in AXES:
+        rows = []
+        for c in range(k):
+            v = fitted.loc[fitted["cluster"] == c, a].to_numpy()
+            if len(v) == 0:
+                rows.append({"cluster": c, "n": 0})
+                continue
+            q = np.percentile(v, [10, 25, 50, 75, 90])
+            rows.append({"cluster": c, "n": int(len(v)), "mean": round(float(v.mean()), 3), **{f"p{p}": round(float(x), 3) for p, x in zip((10, 25, 50, 75, 90), q)}})
+        out[a] = rows
+    return out
+
+
 def pca_2d(x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """主成分分析で2次元に落とす（散布図用）。座標・寄与率・各軸の負荷量を返す。"""
     xc = x - x.mean(0)
@@ -209,6 +225,7 @@ def cluster_one(scores: pd.DataFrame, name_col: str, category: str, reliability:
         "gmm_vs_kmeans_ari": round(float(agree), 3),
         "cluster_axes": axes,
         "weights": {a: round(float(w), 3) for a, w in zip(axes, weight)},
+        "distribution": cluster_distribution(fitted, k),
         "clusters": clusters,
         "pca": {
             "ratio": [round(float(r), 3) for r in ratio],
@@ -284,6 +301,7 @@ def main() -> None:
             df.to_parquet(args.cache)
     report_end = str(df["race_date"].max().date())
     table, report = run(df)
+    report["x_sd"] = {a: round(float(df[a].std()), 4) for a in AXES}
     report["data_range"] = [str(df["race_date"].min().date()), report_end]
     report["n_entries"] = int(len(df))
     args.out_json.parent.mkdir(parents=True, exist_ok=True)

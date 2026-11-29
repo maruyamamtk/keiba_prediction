@@ -29,7 +29,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from aptitude_model import AXES, AXIS_LABELS, CONDITION_AXES, center_within_horse, fit_hierarchy, fit_level, pooled_slope  # noqa: E402
-from cluster_pedigree import CATEGORIES, CATEGORY_LABELS, choose_k, label_cluster  # noqa: E402
+from cluster_pedigree import CATEGORIES, CATEGORY_LABELS, choose_k, cluster_distribution, label_cluster  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -179,6 +179,8 @@ def cluster_category(scores: pd.DataFrame, weight: np.ndarray, wins: pd.DataFram
         "n_fit": int(fit_mask.sum()),
         "k": int(k),
         "k_table": k_table,
+        "weights": {ax: round(float(w), 3) for ax, w in zip(CLUSTER_AXES, weight)},
+        "distribution": cluster_distribution(fitted, k),
         "clusters": clusters,
         "horses": rows,
         "sire_crosstab": crosstab,
@@ -241,6 +243,7 @@ def main() -> None:
         "weights": {a: round(float(v), 3) for a, v in zip(CLUSTER_AXES, weight)},
         "cluster_axes": CLUSTER_AXES,
         "sire_weight": round(SIRE_WEIGHT, 3),
+        "x_sd": {ax: round(float(x_sd[ax]), 4) for ax in AXES},
         "n_graded_horses": int(wins["horse_id"].nunique()),
         "categories": categories,
         "axis_labels": AXIS_LABELS,
