@@ -37,3 +37,16 @@ class TestBuildPrompt:
     def test_sire_and_bms_roles(self):
         assert "種牡馬" in build_prompt({"kind": "sire", "name": "X"})
         assert "母父" in build_prompt({"kind": "broodmare_sire", "name": "Y"})
+
+
+class TestDistanceBands:
+    def test_band_answer(self):
+        import json
+        ans = {"得意な距離帯": "1800〜2199m", "早熟⇄晩成": "晩成"}
+        out = parse_answer(json.dumps(ans, ensure_ascii=False))
+        assert out["x_distance"] == 3 and out["x_growth"] == 1
+
+    def test_band_neutral_and_unknown(self):
+        import json
+        assert parse_answer(json.dumps({"得意な距離帯": "どちらでもない"}, ensure_ascii=False))["x_distance"] == 0
+        assert parse_answer(json.dumps({"得意な距離帯": "中距離"}, ensure_ascii=False))["x_distance"] is None

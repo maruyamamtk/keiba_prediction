@@ -50,6 +50,11 @@ VARIABLES = [
 ]
 NEUTRAL = "どちらでもない"
 
+# 距離は「向き」ではなく「最も得意な距離帯」で答えてもらう（2026-11-30 変更）。境界はレポートのカテゴリと同じ。
+# 値: 1〜4（帯の番号）/ 0（どちらでもない）。ダートのカテゴリは 1400m 未満 / 以上の2つなので、比べるときは 2〜4 を1つにまとめる
+DISTANCE_KEY = "得意な距離帯"
+DISTANCE_BANDS = ["1400m未満", "1400〜1799m", "1800〜2199m", "2200m以上"]
+
 PROMPT_HORSE = """これから重賞馬を1頭ピックアップするので、下記のそれぞれについて、どちらの条件で好走すると考えられるかを判定してください（"どちらでもない"という選択肢もありです）。
 
 対象: {name}（父 {sire}、母父 {bms}）
@@ -95,6 +100,10 @@ def parse_answer(text: str) -> dict[str, int] | None:
         return None
     out = {}
     for ax, left, right in VARIABLES:
+        if ax == "x_distance" and DISTANCE_KEY in raw:
+            v = str(raw.get(DISTANCE_KEY, "")).strip()
+            out[ax] = DISTANCE_BANDS.index(v) + 1 if v in DISTANCE_BANDS else 0 if v == NEUTRAL else None
+            continue
         v = str(raw.get(f"{left}⇄{right}", "")).strip()
         out[ax] = -1 if v == left else 1 if v == right else 0 if v == NEUTRAL else None
     return out
@@ -322,6 +331,30 @@ def cmd_cost(args: argparse.Namespace) -> None:
                      ensure_ascii=False, indent=1))
 
 
+def cmd_import(args: argparse.Namespace) -> None:
+    """Claude のサブエージェントが書き出した判定（[{kind, name, answer, sources}]）を、evaluate で読める形に取り込む。"""
+    targets = {(t["kind"], t["name"]): t for t in json.loads(args.targets.read_text())}
+    out = args.out_dir / "responses"
+    out.mkdir(parents=True, exist_ok=True)
+    ok = ng = 0
+    for f in sorted(args.inputs):
+        for item in json.loads(Path(f).read_text()):
+            t = targets.get((item.get("kind"), item.get("name")))
+            if t is None:
+                logger.warning("対象にない: %s %s", item.get("kind"), item.get("name"))
+                ng += 1
+                continue
+            parsed = parse_answer(json.dumps(item.get("answer", {}), ensure_ascii=False))
+            good = parsed is not None and all(v is not None for v in parsed.values())
+            ok += good
+            ng += not good
+            path = out / f"{t['kind']}__{re.sub(r'[^0-9A-Za-zぁ-んァ-ヶ一-龠ー]', '_', t['id'])}.json"
+            path.write_text(json.dumps({"target": t, "model": args.model, "grounding": True, "parsed": parsed,
+                                        "text": json.dumps(item.get("answer", {}), ensure_ascii=False),
+                                        "sources": item.get("sources", [])}, ensure_ascii=False, indent=1))
+    logger.info("取り込み: 読めた %d / 問題あり %d", ok, ng)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     p = argparse.ArgumentParser()
@@ -341,10 +374,15 @@ def main() -> None:
     e = sub.add_parser("evaluate")
     e.add_argument("--out-dir", type=Path, required=True)
     e.add_argument("--scores", nargs="+", required=True, help="measure=<horse_json>,<ped_json>")
+    im = sub.add_parser("import")
+    im.add_argument("--targets", type=Path, required=True)
+    im.add_argument("--out-dir", type=Path, required=True)
+    im.add_argument("--model", default="claude（Web検索あり）")
+    im.add_argument("inputs", nargs="+")
     c = sub.add_parser("cost")
     c.add_argument("--out-dir", type=Path, required=True)
     args = p.parse_args()
-    {"run": cmd_run, "evaluate": cmd_evaluate, "cost": cmd_cost}[args.cmd](args)
+    {"run": cmd_run, "evaluate": cmd_evaluate, "cost": cmd_cost, "import": cmd_import}[args.cmd](args)
 
 
 if __name__ == "__main__":
