@@ -103,6 +103,19 @@ class TestSQLTemplate:
             f"ハードコードされた日付が見つかりました: {date_literals}"
         )
 
+    def test_upside_rate_excludes_scratched_runs(self):
+        """upside_rate_1〜5 は着順0（取消・除外等）の過去走を NULL にすること（Issue #479）"""
+        import re
+        content = SQL_TEMPLATE_PATH.read_text(encoding="utf-8")
+        for i in range(1, 6):
+            m = re.search(rf"^\s*,(.+?)\s+as upside_rate_{i}\b", content, flags=re.MULTILINE)
+            assert m, f"upside_rate_{i} の定義が見つかりません"
+            expr = m.group(1)
+            assert expr.startswith(f"IF(r_r_{i}.finish_position > 0,"), (
+                f"upside_rate_{i} が着順0を除外していません: {expr}"
+            )
+            assert expr.rstrip().endswith("NULL)"), f"upside_rate_{i} の除外時の値が NULL ではありません: {expr}"
+
     def test_sql_template_has_rotation_features(self):
         """SQLテンプレートにローテーション特徴量が含まれること（Issue #268）"""
         content = SQL_TEMPLATE_PATH.read_text(encoding="utf-8")
