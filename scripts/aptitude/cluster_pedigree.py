@@ -34,6 +34,7 @@ from aptitude_model import (  # noqa: E402
     CONDITION_AXES,
     TARGETS,
     center_within_horse,
+    prepare_pooled,
     fit_hierarchy,
     split_half_reliability,
 )
@@ -263,13 +264,17 @@ def cluster_one(scores: pd.DataFrame, name_col: str, category: str, reliability:
     return out, summary
 
 
-def run(df: pd.DataFrame, target: str = "idm") -> tuple[pd.DataFrame, dict]:
+def run(df: pd.DataFrame, target: str = "idm", mode: str = "pooled") -> tuple[pd.DataFrame, dict]:
+    """mode: "pooled" = 産駒の全出走をそのまま比べる（既定） / "within" = 同じ産駒の中で比べる（以前の方式）"""
     col, scale, unit = TARGETS[target]
-    centered = center_within_horse(df, col, scale=scale)
+    if mode == "pooled":
+        centered = prepare_pooled(df, col, scale=scale)
+    else:
+        centered = center_within_horse(df, col, scale=scale)
     x_sd = df[AXES].std()
     tables, report = [], {
         "axes": AXES, "axis_labels": AXIS_LABELS, "axis_units": AXIS_UNITS, "entities": {},
-        "target": target, "unit": unit,
+        "target": target, "unit": unit, "mode": mode,
         # 表で「—」にする閾値: 同じ馬の中での出来のばらつき（標準偏差）の 3%
         "neutral": round(0.03 * centered.attrs["dev_sd"], 3),
     }
@@ -314,6 +319,8 @@ def main() -> None:
     p.add_argument("--out-json", type=Path, required=True)
     p.add_argument("--no-upload", action="store_true")
     p.add_argument("--target", choices=list(TARGETS), default="idm", help="出来の物差し（idm: レース後 IDM / pct: 着順パーセンタイル）")
+    p.add_argument("--mode", choices=["pooled", "within"], default="pooled",
+                   help="pooled: 産駒の全出走をそのまま比べる / within: 同じ産駒の中で比べる（両方を走った産駒だけが材料）")
     args = p.parse_args()
 
     from google.cloud import bigquery
@@ -327,7 +334,7 @@ def main() -> None:
         if args.cache:
             df.to_parquet(args.cache)
     report_end = str(df["race_date"].max().date())
-    table, report = run(df, args.target)
+    table, report = run(df, args.target, args.mode)
     report["x_sd"] = {a: round(float(df[a].std()), 4) for a in AXES}
     report["data_range"] = [str(df["race_date"].min().date()), report_end]
     report["n_entries"] = int(len(df))

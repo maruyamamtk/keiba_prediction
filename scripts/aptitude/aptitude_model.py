@@ -249,3 +249,29 @@ def center_within_horse(
     out["residual"] = out["_target"]
     out.attrs["dev_sd"] = float(out["residual"].std())
     return out
+
+
+def prepare_pooled(
+    df: pd.DataFrame, target_col: str, axes: list[str] = EST_AXES, scale: float = 1.0, clip_sd: float | None = CLIP_SD
+) -> pd.DataFrame:
+    """父馬・母父馬用: 馬ごとの中心化をせず、産駒の全出走をそのまま使う形で "residual" を作る。
+
+    center_within_horse は「同じ馬の中で条件A と条件B を比べる」ため、両方を走った産駒しか材料にならない。
+    こちらは、グループ（父馬など）の中で全出走を比べる。芝しか走らない産駒も、ダートしか走らない産駒も材料になる。
+    馬をまたいで比べるので、物差しは馬をまたいで比べられるもの（着順パーセンタイル、またはレースのレベルで
+    補正した IDM）を使う前提。
+
+    大敗の切り詰めは、center_within_horse と同じく「その馬の平均からのずれ」で行う（馬の平均は残す）。
+    attrs["dev_sd"] には、表示の閾値をそろえるため、馬ごとのずれの標準偏差（center_within_horse と同じ定義）を入れる。
+    """
+    out = df[df[target_col].notna()].copy()
+    out[axes] = out[axes].fillna(0.0)
+    t = out[target_col] * scale
+    horse_mean = t.groupby(out["horse_id"]).transform("mean")
+    dev = t - horse_mean
+    dev_sd = float(dev.std())
+    if clip_sd is not None:
+        dev = dev.clip(-clip_sd * dev_sd, clip_sd * dev_sd)
+    out["residual"] = horse_mean + dev
+    out.attrs["dev_sd"] = dev_sd
+    return out

@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "aptitude"))
 
-from aptitude_model import AXES, fit_hierarchy, fit_level, group_stats, pooled_slope  # noqa: E402
+from aptitude_model import AXES, center_within_horse, fit_hierarchy, fit_level, group_stats, pooled_slope, prepare_pooled  # noqa: E402
 
 
 def make_data(n_groups=60, runs_per_group=800, seed=0, small_groups=0):
@@ -96,3 +96,32 @@ class TestHierarchy:
     def test_pooled_slope_shape(self):
         df, _ = make_data(n_groups=10, runs_per_group=200)
         assert pooled_slope(df, AXES, "sire").shape == (len(AXES),)
+
+
+class TestPreparePooled:
+    def _data(self):
+        # 父馬 s の産駒: 芝だけの馬 a（IDM 60 前後）と、ダートだけの馬 b（IDM 50 前後）
+        return pd.DataFrame({
+            "horse_id": ["a"] * 4 + ["b"] * 4,
+            "sire": ["s"] * 8,
+            "perf_idm": [60, 61, 59, 60, 50, 51, 49, 50.0],
+            "x_surface": [0, 0, 0, 0, 1, 1, 1, 1.0],
+        })
+
+    def test_uses_single_surface_horses(self):
+        d = self._data()
+        # 同じ馬の中で比べる方式では、芝ダの材料がない（どちらの馬も片方しか走っていない）
+        within = center_within_horse(d, "perf_idm", axes=["x_surface"])
+        assert group_stats(within, "sire", ["x_surface"]).sxx[0, 0, 0] == pytest.approx(0.0)
+        # 全出走を使う方式では、ダートの出来が芝より 10 低いことが分かる
+        pooled = prepare_pooled(d, "perf_idm", axes=["x_surface"])
+        st = group_stats(pooled, "sire", ["x_surface"])
+        assert st.sxr[0, 0] / st.sxx[0, 0, 0] == pytest.approx(-10.0)
+
+    def test_clips_outlier_around_horse_mean(self):
+        d = self._data()
+        d.loc[0, "perf_idm"] = -100.0  # 大敗
+        out = prepare_pooled(d, "perf_idm", axes=["x_surface"], clip_sd=1.0)
+        horse_a = out.loc[out.horse_id == "a", "residual"]
+        assert horse_a.min() > -100.0
+        assert out.attrs["dev_sd"] > 0
