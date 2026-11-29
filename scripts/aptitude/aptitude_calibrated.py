@@ -28,6 +28,7 @@ import pandas as pd
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import GridSearchCV, RepeatedStratifiedKFold, StratifiedKFold
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.feature_selection import SelectKBest, f_classif
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -219,11 +220,23 @@ def load_labels(label_dir: Path) -> pd.DataFrame:
 K_GRID = [3, 6, 10, 20, "all"]  # 使う特徴量の数（内側の交差検証で選ぶ）
 
 
+MODEL_KIND = "logistic"  # "logistic" / "logistic+rf"
+
+
 def model() -> GridSearchCV:
-    """欠損の補完 → 標準化 → 予測に効く上位 k 個に絞る → 多項ロジスティック回帰。k と正則化の強さは内側の交差検証で選ぶ。"""
-    pipe = make_pipeline(SimpleImputer(strategy="median"), StandardScaler(), SelectKBest(f_classif),
-                         LogisticRegression(max_iter=2000))
-    grid = {"logisticregression__C": C_GRID, "selectkbest__k": K_GRID}
+    """欠損の補完 → 標準化 → 予測に効く上位 k 個に絞る → 分類器。
+
+    分類器は多項ロジスティック回帰（MODEL_KIND="logistic+rf" ならランダムフォレストも候補）。
+    分類器の種類・k・正則化の強さ（木の葉の最小件数）は、内側の交差検証で選ぶ。
+    """
+    from sklearn.pipeline import Pipeline
+
+    pipe = Pipeline([("imp", SimpleImputer(strategy="median")), ("sc", StandardScaler()), ("sel", SelectKBest(f_classif)),
+                     ("clf", LogisticRegression(max_iter=2000))])
+    grid = [{"clf": [LogisticRegression(max_iter=2000)], "clf__C": C_GRID, "sel__k": K_GRID}]
+    if MODEL_KIND == "logistic+rf":
+        grid.append({"clf": [RandomForestClassifier(n_estimators=300, random_state=0, class_weight=None)],
+                     "clf__min_samples_leaf": [2, 5, 10], "clf__max_features": ["sqrt", 0.3], "sel__k": [10, 20, "all"]})
     return GridSearchCV(pipe, grid, cv=StratifiedKFold(4, shuffle=True, random_state=0), scoring="accuracy", n_jobs=-1)
 
 
@@ -317,7 +330,10 @@ def main() -> None:
     p.add_argument("--labels", type=Path, required=True)
     p.add_argument("--out-json", type=Path, required=True)
     p.add_argument("--aux-labels", type=Path, help="2人目の判定者（Gemini、llm_check の out-dir）。学習用の側だけに加える")
+    p.add_argument("--model-kind", choices=["logistic", "logistic+rf"], default="logistic")
     args = p.parse_args()
+    global MODEL_KIND
+    MODEL_KIND = args.model_kind
     runs = prepare_runs(pd.read_parquet(args.entries), pd.read_parquet(args.extra))
     labels = load_labels(args.labels)
     logger.info("labels: %s", labels["kind"].value_counts().to_dict())
