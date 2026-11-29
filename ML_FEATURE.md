@@ -35,7 +35,8 @@
 | `distance` | 距離 |
 | `direction` | 回り（右/左） |
 | `age_condition` | 年齢条件 |
-| `race_class` | クラス |
+| `race_class` | クラス（G1/G2/G3/Listed/Open、条件戦は条件コード A1/A3/05/10/16。Issue #470） |
+| `is_special_race` | 特別競走フラグ（JRDB グレード欄が空でない。Issue #470） |
 | `num_horses` | 出走頭数（horse_resultsの馬番最大値で補正済み） |
 
 ### 1.2 馬・騎手・厩舎の基本情報（`raw.horse_results` / `raw.horse_master` より）
