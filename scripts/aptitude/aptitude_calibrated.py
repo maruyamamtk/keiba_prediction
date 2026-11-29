@@ -227,8 +227,11 @@ def model() -> GridSearchCV:
     return GridSearchCV(pipe, grid, cv=StratifiedKFold(4, shuffle=True, random_state=0), scoring="accuracy", n_jobs=-1)
 
 
-def nested_cv(X: np.ndarray, y: np.ndarray, seed: int = 0) -> tuple[float, np.ndarray]:
-    """入れ子の交差検証の正解率と、外側の採点用データでの予測（3回の多数決）。"""
+def nested_cv(X: np.ndarray, y: np.ndarray, seed: int = 0, y_aux: np.ndarray | None = None) -> tuple[float, np.ndarray]:
+    """入れ子の交差検証の正解率と、外側の採点用データでの予測（3回の多数決）。
+
+    y_aux: 2人目の判定者（Gemini）のラベル。学習用の側にある対象の分だけ、学習データに加える（採点には使わない）。
+    """
     classes, counts = np.unique(y, return_counts=True)
     # 1件しかない答えは層化できないので、層化用のラベルだけ多数派にまとめる（予測と採点は元のラベルのまま）
     strat = y.copy()
@@ -239,7 +242,12 @@ def nested_cv(X: np.ndarray, y: np.ndarray, seed: int = 0) -> tuple[float, np.nd
     votes = [[] for _ in range(len(y))]
     accs = []
     for tr, te in rskf.split(X, strat):
-        m = model().fit(X[tr], y[tr])
+        X_tr, y_tr = X[tr], y[tr]
+        if y_aux is not None:
+            ok = ~np.isnan(y_aux[tr])
+            X_tr = np.vstack([X_tr, X[tr][ok]])
+            y_tr = np.concatenate([y_tr, y_aux[tr][ok].astype(int)])
+        m = model().fit(X_tr, y_tr)
         pred = m.predict(X[te])
         accs.append((pred == y[te]).mean())
         for i, p in zip(te, pred):
@@ -248,7 +256,7 @@ def nested_cv(X: np.ndarray, y: np.ndarray, seed: int = 0) -> tuple[float, np.nd
     return float(np.mean(accs)), oof
 
 
-def evaluate(runs: pd.DataFrame, labels: pd.DataFrame) -> tuple[dict, pd.DataFrame]:
+def evaluate(runs: pd.DataFrame, labels: pd.DataFrame, aux: pd.DataFrame | None = None) -> tuple[dict, pd.DataFrame]:
     """軸ごとの入れ子の交差検証の正解率と、1件ずつの採点用予測（交差検証の外側での予測）を返す。"""
     report, oof_rows = {}, []
     for group, kinds in (("horse", ["horse"]), ("pedigree", ["sire", "broodmare_sire"])):
@@ -276,7 +284,11 @@ def evaluate(runs: pd.DataFrame, labels: pd.DataFrame) -> tuple[dict, pd.DataFra
                 Xs.append(x.set_index(sub.index))
             X = pd.concat(Xs).sort_index()
             y = lab.loc[X.index, ax].astype(int).to_numpy()
-            acc, oof = nested_cv(X.to_numpy(dtype=float), y)
+            y_aux = None
+            if aux is not None and ax != "x_distance":  # Gemini の距離は「向き」で答え方が違うので使わない
+                a_map = aux.set_index(["kind", "id"])[ax]
+                y_aux = np.array([a_map.get((k, i), np.nan) for k, i in lab.loc[X.index, ["kind", "id"]].itertuples(index=False)], dtype=float)
+            acc, oof = nested_cv(X.to_numpy(dtype=float), y, y_aux=y_aux)
             maj = pd.Series(y).value_counts(normalize=True).iloc[0]
             res[ax] = {"n": int(len(y)), "accuracy": round(acc, 3), "majority": round(float(maj), 3)}
             oof_all[ax] = oof
@@ -304,11 +316,13 @@ def main() -> None:
     p.add_argument("--extra", type=Path, required=True, help="出走ごとの脚質・上がり順位・馬場状態の parquet")
     p.add_argument("--labels", type=Path, required=True)
     p.add_argument("--out-json", type=Path, required=True)
+    p.add_argument("--aux-labels", type=Path, help="2人目の判定者（Gemini、llm_check の out-dir）。学習用の側だけに加える")
     args = p.parse_args()
     runs = prepare_runs(pd.read_parquet(args.entries), pd.read_parquet(args.extra))
     labels = load_labels(args.labels)
     logger.info("labels: %s", labels["kind"].value_counts().to_dict())
-    report, oof = evaluate(runs, labels)
+    aux = load_labels(args.aux_labels) if args.aux_labels else None
+    report, oof = evaluate(runs, labels, aux)
     args.out_json.write_text(json.dumps(report, ensure_ascii=False, indent=1))
     oof.to_json(args.out_json.with_name(args.out_json.stem + "_oof.json"), orient="records", force_ascii=False, indent=1)
     logger.info("wrote %s", args.out_json)
