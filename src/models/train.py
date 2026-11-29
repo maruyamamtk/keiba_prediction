@@ -404,76 +404,78 @@ def prepare_features_multi_label(
     return X, y, groups
 
 
+EVAL_KS: tuple[int, ...] = (5, 3)
+"""評価する k。@5 が主指標（戦略の購入候補の99%が予測5位以内・早期終了も ndcg@5）、
+@3 は過去モデルとの比較用（Issue #472）。"""
+
+
 def evaluate_predictions(
     y_true_positions: np.ndarray,
     y_pred: np.ndarray,
     groups: list[int],
+    ks: tuple[int, ...] = EVAL_KS,
 ) -> dict:
     """
     予測結果を評価する
 
+    着順0（取消・除外・中止など出走していない馬）はレースから取り除いてから
+    ランキング指標を計算する。3着以内の判定は ``1 <= 着順 <= 3``（Issue #472）。
+
     Args:
-        y_true_positions: 実際の着順（1, 2, 3, ...）
+        y_true_positions: 実際の着順（1, 2, 3, ...。0 は取消・除外等）
         y_pred: 予測スコア
         groups: グループサイズ
+        ks: NDCG@k / Recall@k を計算する k の一覧
 
     Returns:
-        評価指標の辞書
+        評価指標の辞書（"ndcg@{k}", "recall@{k}", "auc", "num_races"）
     """
-    ndcg_scores = []
-    recall_scores = []
+    y_true_positions = np.asarray(y_true_positions)
+    y_pred = np.asarray(y_pred)
+    ndcg_scores: dict[int, list[float]] = {k: [] for k in ks}
+    recall_scores: dict[int, list[float]] = {k: [] for k in ks}
     start = 0
 
     for group_size in groups:
         end = start + group_size
         true_pos = y_true_positions[start:end]
         pred = y_pred[start:end]
-
-        # ランキング: 予測スコアの降順でtop3を取得
-        top3_pred_idx = np.argsort(pred)[::-1][:3]
-
-        # 実際の3着以内の馬のインデックス
-        top3_true_idx = set(np.where(true_pos <= 3)[0])
-
-        # Recall@3: 実際の3着以内の馬のうち、予測top3に含まれる割合
-        if len(top3_true_idx) > 0:
-            recall = len(set(top3_pred_idx) & top3_true_idx) / len(top3_true_idx)
-            recall_scores.append(recall)
-
-        # NDCG@3: relevanceスコアベースで計算
-        relevance = np.where(true_pos <= 3, 1.0, 0.0)
-        # 予測順でのrelevance
-        pred_order = np.argsort(pred)[::-1]
-        dcg = sum(
-            relevance[pred_order[i]] / np.log2(i + 2)
-            for i in range(min(3, group_size))
-        )
-        # 理想的な順序でのDCG
-        ideal_order = np.argsort(relevance)[::-1]
-        idcg = sum(
-            relevance[ideal_order[i]] / np.log2(i + 2)
-            for i in range(min(3, group_size))
-        )
-        if idcg > 0:
-            ndcg_scores.append(dcg / idcg)
-
         start = end
 
-    # レース横断でのAUC（二値ラベル: 3着以内=1, それ以外=0）
-    binary_labels = np.where(
-        (y_true_positions >= 1) & (y_true_positions <= 3), 1, 0
-    )
+        # 出走していない馬（着順0）を評価対象から外す
+        ran = true_pos >= 1
+        relevance = (true_pos[ran] <= 3).astype(float)
+        n_relevant = int(relevance.sum())
+        if n_relevant == 0:
+            continue
+
+        # 予測スコア降順に並べた relevance（同点は元の並び順）
+        ranked_rel = relevance[np.argsort(-pred[ran], kind="stable")]
+        for k in ks:
+            topk = ranked_rel[:k]
+            # Recall@k: 実際の3着以内の馬のうち、予測top-kに含まれる割合
+            recall_scores[k].append(float(topk.sum()) / n_relevant)
+            # NDCG@k（二値relevance）
+            discounts = 1.0 / np.log2(np.arange(2, len(topk) + 2))
+            dcg = float((topk * discounts).sum())
+            idcg = float(discounts[: min(k, n_relevant)].sum())
+            ndcg_scores[k].append(dcg / idcg)
+
+    # レース横断でのAUC（二値ラベル: 3着以内=1, それ以外=0。着順0の馬は除外）
+    ran_all = y_true_positions >= 1
+    binary_labels = (y_true_positions[ran_all] <= 3).astype(int)
     if len(np.unique(binary_labels)) >= 2:
-        auc = float(roc_auc_score(binary_labels, y_pred))
+        auc = float(roc_auc_score(binary_labels, y_pred[ran_all]))
     else:
         auc = 0.0
 
-    return {
-        "ndcg@3": float(np.mean(ndcg_scores)) if ndcg_scores else 0.0,
-        "recall@3": float(np.mean(recall_scores)) if recall_scores else 0.0,
-        "auc": auc,
-        "num_races": len(groups),
-    }
+    metrics: dict = {}
+    for k in ks:
+        metrics[f"ndcg@{k}"] = float(np.mean(ndcg_scores[k])) if ndcg_scores[k] else 0.0
+        metrics[f"recall@{k}"] = float(np.mean(recall_scores[k])) if recall_scores[k] else 0.0
+    metrics["auc"] = auc
+    metrics["num_races"] = len(groups)
+    return metrics
 
 
 def upload_model_to_gcs(
@@ -779,7 +781,8 @@ def train_pipeline(
     )
     overfit_gap = {
         key: round(train_metrics[key] - metrics[key], 4)
-        for key in ("ndcg@3", "recall@3", "auc")
+        for key in metrics
+        if key != "num_races"
     }
     logger.info(
         f"{'Train+Valid(リフィット学習データ)' if test_days > 0 else 'Train'} "
@@ -1052,13 +1055,15 @@ def main():
     print(f"校正温度: {result['calibration_temperature']:.4f}")
     print(f"アイソトニック校正: {result['calibration_isotonic_points']}点")
     print(f"\n評価指標:")
-    print(f"  NDCG@3:   {result['metrics']['ndcg@3']:.4f}")
-    print(f"  Recall@3: {result['metrics']['recall@3']:.4f}")
+    for k in EVAL_KS:
+        print(f"  NDCG@{k}:   {result['metrics'][f'ndcg@{k}']:.4f}")
+        print(f"  Recall@{k}: {result['metrics'][f'recall@{k}']:.4f}")
     print(f"  AUC:      {result['metrics']['auc']:.4f}")
     print(f"  レース数: {result['metrics']['num_races']}")
     print(f"\n過学習チェック（train - {'test' if args.test_days > 0 else 'valid'}、プラスが大きいほど過学習寄り）:")
-    print(f"  NDCG@3:   train={result['train_metrics']['ndcg@3']:.4f}  gap={result['overfit_gap']['ndcg@3']:+.4f}")
-    print(f"  Recall@3: train={result['train_metrics']['recall@3']:.4f}  gap={result['overfit_gap']['recall@3']:+.4f}")
+    for k in EVAL_KS:
+        for name, key in ((f"NDCG@{k}", f"ndcg@{k}"), (f"Recall@{k}", f"recall@{k}")):
+            print(f"  {name + ':':<10}train={result['train_metrics'][key]:.4f}  gap={result['overfit_gap'][key]:+.4f}")
     print(f"  AUC:      train={result['train_metrics']['auc']:.4f}  gap={result['overfit_gap']['auc']:+.4f}")
     if "tuning" in result:
         print(f"\nチューニング結果:")

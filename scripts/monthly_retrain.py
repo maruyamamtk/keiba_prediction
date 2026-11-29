@@ -194,7 +194,7 @@ def main() -> int:
             f"test_days={TEST_DAYS}, calibration_days={STRATEGY_OPTIMIZE_DAYS})"
         )
         gcs_uri = f"gs://{args.project_id}-keiba-models/lgbm_ranker_multi/{date_str}/lgbm_ranker_multi_{date_str}.txt"
-        metrics = {"ndcg@3": 0.0, "recall@3": 0.0, "auc": 0.0}
+        metrics = {"ndcg@5": 0.0, "recall@5": 0.0, "ndcg@3": 0.0, "recall@3": 0.0, "auc": 0.0}
         # dry-runではモデルを学習しないため、train_pipeline内部と全く同じ関数
         # （compute_validation_boundaries）で検証期間・test期間を再現する
         # （日付計算ロジックの二重実装によるドリフトを防ぐ・Issue #430）。
@@ -247,7 +247,8 @@ def main() -> int:
         summary = (
             f"AUC={metrics['auc']:.4f}(≥{args.auc_min}) "
             f"NDCG@3={metrics['ndcg@3']:.4f}(≥{args.ndcg_min}) "
-            f"Recall@3={metrics['recall@3']:.4f}(≥{args.recall_min})"
+            f"Recall@3={metrics['recall@3']:.4f}(≥{args.recall_min}) "
+            f"[参考] NDCG@5={metrics['ndcg@5']:.4f} Recall@5={metrics['recall@5']:.4f}"
         )
         if not gate1:
             fail(

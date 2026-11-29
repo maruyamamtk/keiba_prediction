@@ -286,7 +286,7 @@ class RetrainResponse(BaseModel):
     status: str = Field(description="処理ステータス (success/failed)")
     execution_date: str = Field(description="実行日")
     gcs_uri: str | None = Field(default=None, description="GCS保存先URI")
-    metrics: dict = Field(default_factory=dict, description="検証指標（ndcg@3, recall@3, auc, num_races）")
+    metrics: dict = Field(default_factory=dict, description="検証指標（ndcg@5, recall@5, ndcg@3, recall@3, auc, num_races）")
     tuning: dict | None = Field(default=None, description="チューニング結果（best_value, n_trials 等）")
     error_message: str | None = Field(default=None, description="エラーメッセージ")
 

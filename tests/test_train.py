@@ -216,6 +216,50 @@ class TestEvaluatePredictions:
         assert 0.0 <= metrics["auc"] <= 1.0
 
 
+    def test_scratched_horse_not_counted_as_top3(self):
+        """着順0（取消・除外）の馬が3着以内として数えられないこと（Issue #472）"""
+        # 6頭立て、うち1頭(idx0)が取消。予測は取消馬が最上位
+        y_true_positions = np.array([0, 1, 2, 3, 4, 5])
+        y_pred = np.array([9.0, 5.0, 4.0, 3.0, 2.0, 1.0])
+        metrics = evaluate_predictions(y_true_positions, y_pred, [6])
+        # 取消馬を除けば着順どおりの完璧な予測
+        assert metrics["ndcg@3"] == pytest.approx(1.0)
+        assert metrics["recall@3"] == pytest.approx(1.0)
+        assert metrics["auc"] == pytest.approx(1.0)
+
+    def test_scratched_horse_does_not_inflate_recall(self):
+        """取消馬を予測上位に置いても的中扱いにならないこと"""
+        # idx0=取消, idx1..3=1〜3着, idx4..5=4,5着。予測top3=取消・4着・5着
+        y_true_positions = np.array([0, 1, 2, 3, 4, 5])
+        y_pred = np.array([9.0, 1.0, 2.0, 3.0, 8.0, 7.0])
+        metrics = evaluate_predictions(y_true_positions, y_pred, [6], ks=(3,))
+        # 取消馬を除いた予測top3は 4着・5着・3着 → 1/3
+        assert metrics["recall@3"] == pytest.approx(1 / 3)
+        assert set(metrics) == {"ndcg@3", "recall@3", "auc", "num_races"}
+
+    def test_k5_metrics(self):
+        """@5 指標が出力され、k=5 で範囲が広がること"""
+        # 8頭。1〜3着の馬の予測順位が 1位・4位・5位
+        y_true_positions = np.array([1, 4, 5, 2, 3, 6, 7, 8])
+        y_pred = np.array([8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0])
+        metrics = evaluate_predictions(y_true_positions, y_pred, [8])
+        assert metrics["recall@3"] == pytest.approx(1 / 3)
+        assert metrics["recall@5"] == pytest.approx(1.0)
+        disc = 1 / np.log2(np.arange(2, 7))
+        assert metrics["ndcg@5"] == pytest.approx(
+            (disc[0] + disc[3] + disc[4]) / disc[:3].sum()
+        )
+        assert metrics["ndcg@3"] == pytest.approx(disc[0] / disc[:3].sum())
+
+    def test_race_with_fewer_horses_than_k(self):
+        """頭数が k より少ないレースでも計算できること"""
+        y_true_positions = np.array([2, 1, 3, 4])
+        y_pred = np.array([4.0, 3.0, 2.0, 1.0])
+        metrics = evaluate_predictions(y_true_positions, y_pred, [4])
+        assert metrics["ndcg@5"] == pytest.approx(1.0)
+        assert metrics["recall@5"] == pytest.approx(1.0)
+
+
 class TestTrainPipeline:
     """train_pipelineのテスト（BigQueryをモック）"""
 
@@ -394,7 +438,7 @@ class TestTrainPipeline:
             for key in ("ndcg@3", "recall@3", "auc"):
                 assert 0.0 <= result["train_metrics"][key] <= 1.0
             assert "overfit_gap" in result
-            assert set(result["overfit_gap"].keys()) == {"ndcg@3", "recall@3", "auc"}
+            assert set(result["overfit_gap"].keys()) == {"ndcg@5", "recall@5", "ndcg@3", "recall@3", "auc"}
             for key in ("ndcg@3", "recall@3", "auc"):
                 expected_gap = round(result["train_metrics"][key] - result["metrics"][key], 4)
                 assert result["overfit_gap"][key] == expected_gap
