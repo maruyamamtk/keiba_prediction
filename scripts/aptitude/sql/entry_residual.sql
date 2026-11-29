@@ -15,7 +15,7 @@
      x_surface  : ダート=1 / 芝=0                  （+ = ダート向き）
      x_distance : 距離 / 400m                      （+ = 長い距離向き）
      x_agari    : agari_z（芝ダ×距離で標準化）      （+ = 上がりのかかるレース向き）
-     x_lap      : lap_z（ラップの形）               （+ = 前傾＝ハイペース・消耗戦向き / − = 後傾＝スロー・上がり勝負向き）
+     x_lap      : lap_z（レースの後半3F − 前半3F）               （+ = 前傾＝ハイペース・消耗戦向き / − = 後傾＝スロー・上がり勝負向き）
      x_time     : time_z（全体時計）                （+ = 時計のかかるレース向き）
      x_slope    : 急坂=1 / ゆるい坂=0.3 / 平坦=0     （+ = 急坂向き。中山・阪神・中京が急坂、東京・福島はゆるい坂）
      x_left     : 左回り=1 / 右回り=0               （+ = 左回り向き）
@@ -54,6 +54,7 @@ with rr as (
   left join hr using (race_id, horse_id)
   left join `{project_id}`.aptitude.horse_pedigree ped using (horse_id)
   where p.race_date <= '{end_date}'
+    and not p.is_oonige  -- 大逃げのレースは、ラップの形が流れを表さないので推定から除外する
 )
 , e2 as (
   select

@@ -8,7 +8,9 @@
               (+) = ハイペース（先頭の前半3Fが速い）
    - class_band: 新馬・未勝利 / 条件戦（Listed を含む）/ OP・重賞
    - agari_z: 上位3頭の上がり3Fを「芝ダ×距離×クラス帯」の中で標準化（競馬場をまたぐ）。(+) = 上がりがかかった
-   - lap_z  : ラップの形（勝ち馬の上がり3Fの1Fあたり − それより前の1Fあたり）を「競馬場×芝ダ×距離×クラス帯」で標準化
+   - lap_z  : ラップの形（レースの後半3F − 前半3F）を「競馬場×芝ダ×距離×クラス帯」で標準化。大逃げのレースは NULL
+              前半3F = 先頭馬の前半3F / 後半3F = 勝ち時計 − 残り600m地点を先頭で通過した時刻（走破タイム − 上がり3F の最小）
+   - is_oonige: 前半3F地点か残り600m地点で、1番手と2番手の差が1.0秒以上。entry_residual で除外する
               (+) = 前傾（ハイペース・消耗戦） / (−) = 後傾（スロー・上がり勝負）
    - time_z : 勝ち時計を「芝ダ×距離×クラス帯」で標準化（競馬場をまたぐ。馬場状態でも分けない）。(+) = 時計がかかった
    ※ 3つとも、クラス帯の中でレースが30未満のときはクラス帯を外して標準化する
@@ -45,7 +47,12 @@ with ri as (
     avg(if(finish_position between 1 and 3 and last_3f_time > 20, last_3f_time, null)) as top3_last_3f,
     -- 勝ち時計（finish_time は「分秒」を詰めた形式: 156.2 = 1分56秒2）と勝ち馬の上がり3F
     min(if(finish_position = 1 and finish_time > 0, finish_time - 40 * floor(finish_time / 100), null)) as win_time,
-    min(if(finish_position = 1 and last_3f_time > 20, last_3f_time, null)) as winner_last_3f
+    min(if(finish_position = 1 and last_3f_time > 20, last_3f_time, null)) as winner_last_3f,
+    -- 前半3F地点の1番手・2番手（各馬の前半3Fの小さい順）
+    array_agg(if(front_3f_time > 20, front_3f_time, null) ignore nulls order by front_3f_time limit 2) as front_3f_top2,
+    -- 残り600m地点の通過時刻（走破タイム − 自身の上がり3F）の1番手・2番手
+    array_agg(if(finish_time > 0 and last_3f_time > 20, finish_time - 40 * floor(finish_time / 100) - last_3f_time, null)
+              ignore nulls order by finish_time - 40 * floor(finish_time / 100) - last_3f_time limit 2) as pass_600_top2
   from `{project_id}`.raw.race_results
   group by race_id
 )
@@ -80,9 +87,15 @@ with ri as (
       else 'dirt_middle_long'
     end as category,
     rr.race_pace, rr.race_pace_index, rr.leader_front_3f, rr.top3_last_3f, rr.win_time, rr.winner_last_3f,
-    -- ラップの形: 勝ち馬の「上がり3Fの1Fあたり」−「それより前の1Fあたり」（秒/F）。+ = 後半が遅い（前傾）
-    safe_divide(rr.winner_last_3f, 3)
-      - safe_divide(rr.win_time - rr.winner_last_3f, (ri.distance - 600) / 200) as lap_balance
+    -- レースの前半3F（先頭馬の前半3F）と後半3F（勝ち時計 − 残り600m地点を先頭で通過した時刻）
+    rr.front_3f_top2[safe_offset(0)] as race_front_3f,
+    rr.win_time - rr.pass_600_top2[safe_offset(0)] as race_last_3f,
+    -- ラップの形: 後半3F − 前半3F（秒）。+ = 後半が遅い（前傾）/ − = 後半が速い（後傾）
+    (rr.win_time - rr.pass_600_top2[safe_offset(0)]) - rr.front_3f_top2[safe_offset(0)] as lap_balance,
+    -- 大逃げ: 前半3F地点か残り600m地点で、1番手と2番手の差が1.0秒（約6馬身）以上。
+    -- レースの前後半3Fが逃げ馬1頭で決まり、レース全体の流れを表さないので、推定から除外する
+    coalesce(rr.front_3f_top2[safe_offset(1)] - rr.front_3f_top2[safe_offset(0)] >= 1.0, false)
+      or coalesce(rr.pass_600_top2[safe_offset(1)] - rr.pass_600_top2[safe_offset(0)] >= 1.0, false) as is_oonige
   from ri
   left join io_mode m using (venue_code, course_type, distance)
   left join rr using (race_id)
@@ -91,7 +104,8 @@ with ri as (
   select
     b.*,
     cm.straight_length_m, cm.circumference_m, cm.elevation_diff_m,
-    cm.goal_slope_height_m, cm.goal_slope_class, cm.course_size
+    cm.goal_slope_height_m, cm.goal_slope_class, cm.course_size,
+    if(b.is_oonige, null, b.lap_balance) as lap_clean
   from base b
   left join `{project_id}`.aptitude.course_master cm
     on b.venue_code = cm.venue_code and b.course_type = cm.course_type and b.inner_outer = cm.inner_outer
@@ -114,12 +128,12 @@ select
     when count(top3_last_3f) over w_surface >= 30
       then safe_divide(top3_last_3f - avg(top3_last_3f) over w_surface, stddev(top3_last_3f) over w_surface)
   end as agari_z,
-  -- ラップの形: 競馬場×芝ダ×距離×クラス帯で標準化。+ = 前傾（ハイペース・消耗戦）
+  -- ラップの形: 「後半3F − 前半3F」を競馬場×芝ダ×距離×クラス帯で標準化。+ = 前傾（ハイペース・消耗戦）。大逃げのレースは対象外
   case
-    when count(lap_balance) over w_course_c >= 30
-      then safe_divide(lap_balance - avg(lap_balance) over w_course_c, stddev(lap_balance) over w_course_c)
-    when count(lap_balance) over w_course >= 30
-      then safe_divide(lap_balance - avg(lap_balance) over w_course, stddev(lap_balance) over w_course)
+    when count(lap_clean) over w_course_c >= 30
+      then safe_divide(lap_clean - avg(lap_clean) over w_course_c, stddev(lap_clean) over w_course_c)
+    when count(lap_clean) over w_course >= 30
+      then safe_divide(lap_clean - avg(lap_clean) over w_course, stddev(lap_clean) over w_course)
   end as lap_z,
   -- 全体時計: 勝ち時計を芝ダ×距離×クラス帯で標準化（競馬場をまたぐ。馬場状態では分けない）。+ = 時計がかかった
   case
