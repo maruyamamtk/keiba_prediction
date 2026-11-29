@@ -13,7 +13,7 @@
 | `aptitude.race_profile` | `run_sql.py race_profile` | 1レース1行。6カテゴリ・コース属性・ペース/上がりの標準化値 |
 | `aptitude.horse_pedigree` | `build_horse_pedigree.py` | UKC を読み直した血統（raw.horse_master は2023年以前が欠けている: #478） |
 | `aptitude.entry_residual` | `run_sql.py entry_residual` | 1出走1行。出来（市場との差・レース後 IDM・着順パーセンタイル）と8軸の説明変数 |
-| `aptitude.pedigree_aptitude` | `cluster_pedigree.py` | 父馬・母父馬 × カテゴリ（global + 6）の8軸スコアとクラスタ |
+| `aptitude.pedigree_aptitude` / `horse_aptitude` | `pedigree_scores.py` / `horse_scores.py` | 9軸のスコア・高低・レース展開タイプ（下記） |
 
 ## 実行順
 
