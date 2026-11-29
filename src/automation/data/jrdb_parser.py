@@ -52,6 +52,9 @@ class JRDBParser:
         '1': '晴', '2': '曇', '3': '小雨', '4': '雨', '5': '小雪', '6': '雪'
     }
 
+    # グレードコード → グレード名（4=重賞（非G）と 5=特別 はグレードではないので含めない。Issue #470）
+    GRADE_LABEL_MAP = {'1': 'G1', '2': 'G2', '3': 'G3', '6': 'Listed'}
+
     @staticmethod
     def parse_race_id(race_key: str) -> dict[str, any]:
         """
@@ -131,6 +134,19 @@ class JRDBParser:
             return default
 
     @staticmethod
+    def race_class_from_codes(grade_code: str | None, race_condition: str) -> str:
+        """グレードコードと条件コードから race_class を決める
+
+        G1/G2/G3/リステッドはグレード名、それ以外のオープンは 'Open'、条件戦は条件コード（'05', '10', 'A3' など）。
+        """
+        grade = JRDBParser.GRADE_LABEL_MAP.get(grade_code or '')
+        if grade is not None:
+            return grade
+        if race_condition == 'OP':
+            return 'Open'
+        return race_condition
+
+    @staticmethod
     def parse_baa_line(line: str) -> dict | None:
         """
         BAA (番組データ) を解析
@@ -181,21 +197,10 @@ class JRDBParser:
             # 重量種別
             weight_type = line[34:35].strip()
 
-            # グレード
-            grade_code = line[35:36].strip()
-            race_class = None
-            if grade_code == '1':
-                race_class = 'G1'
-            elif grade_code == '2':
-                race_class = 'G2'
-            elif grade_code == '3':
-                race_class = 'G3'
-            elif grade_code == '5':
-                race_class = 'Listed'
-            elif race_condition == 'OP':
-                race_class = 'Open'
-            else:
-                race_class = race_condition
+            # グレード（1=G1, 2=G2, 3=G3, 4=重賞, 5=特別, 6=リステッド, 空白=一般競走）
+            # 5（特別）は条件戦の特別競走にも付くため、クラスは条件コードから決める（Issue #470）
+            grade_code = line[35:36].strip() or None
+            race_class = JRDBParser.race_class_from_codes(grade_code, race_condition)
 
             # レース名 (約50バイト、全角文字を含む可能性があるため安全に取得)
             race_name = line[36:86].strip() if len(line) > 86 else line[36:].strip()
@@ -227,6 +232,8 @@ class JRDBParser:
                 'distance': distance,
                 'direction': direction,
                 'race_class': race_class,
+                'grade_code': grade_code,
+                'is_special_race': grade_code is not None,
                 'age_condition': age_condition,
                 'sex_condition': symbol,
                 'weather': None,  # BAAでは未定
@@ -588,16 +595,7 @@ class JRDBParser:
             race_type = line[53:55].strip()
             race_condition = line[55:57].strip()
 
-            grade_code = line[61:62].strip()
-            grade = None
-            if grade_code == '1':
-                grade = 'G1'
-            elif grade_code == '2':
-                grade = 'G2'
-            elif grade_code == '3':
-                grade = 'G3'
-            elif grade_code == '5':
-                grade = 'Listed'
+            grade = JRDBParser.GRADE_LABEL_MAP.get(line[61:62].strip())
 
             # === レース名 (全角25文字 = 位置62-87) ===
             race_name = line[62:87].strip().replace('　', '').strip()
