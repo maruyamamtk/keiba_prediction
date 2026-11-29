@@ -144,7 +144,7 @@ with temp_race_horse_count as (
     ,r_r_1.win_odds as win_odds_1
     ,r_r_1.win_popularity as win_popularity_1
     ,safe_divide(r_r_1.win_popularity, coalesce(t_r_h_c_1.num_horses, r_r_1.num_horses)) as popularity_rate_1 -- 全体に対する人気の割合
-    ,safe_divide(r_r_1.win_popularity-r_r_1.finish_position, coalesce(t_r_h_c_1.num_horses, r_r_1.num_horses)) as upside_rate_1 -- 人気に対してどの程度着順が上振れるか(プラスだと上振れ)
+    ,IF(r_r_1.finish_position > 0, safe_divide(r_r_1.win_popularity-r_r_1.finish_position, coalesce(t_r_h_c_1.num_horses, r_r_1.num_horses)), NULL) as upside_rate_1 -- 人気に対してどの程度着順が上振れるか(プラスだと上振れ。finish_position=0(取消等)はNULL・Issue #479)
     ,r_r_1.idm as idm_1
     ,r_r_1.improvement_code as improvement_code_1
     ,r_r_1.late_start as late_start_1
@@ -185,7 +185,7 @@ with temp_race_horse_count as (
     ,r_r_2.win_odds as win_odds_2
     ,r_r_2.win_popularity as win_popularity_2
     ,safe_divide(r_r_2.win_popularity, coalesce(t_r_h_c_2.num_horses, r_r_2.num_horses)) as popularity_rate_2 -- 全体に対する人気の割合
-    ,safe_divide(r_r_2.win_popularity-r_r_2.finish_position, coalesce(t_r_h_c_2.num_horses, r_r_2.num_horses)) as upside_rate_2 -- 人気に対してどの程度着順が上振れるか(プラスだと上振れ)
+    ,IF(r_r_2.finish_position > 0, safe_divide(r_r_2.win_popularity-r_r_2.finish_position, coalesce(t_r_h_c_2.num_horses, r_r_2.num_horses)), NULL) as upside_rate_2 -- 人気に対してどの程度着順が上振れるか(プラスだと上振れ。finish_position=0(取消等)はNULL・Issue #479)
     ,r_r_2.idm as idm_2
     ,r_r_2.improvement_code as improvement_code_2
     ,r_r_2.late_start as late_start_2
@@ -215,7 +215,7 @@ with temp_race_horse_count as (
     ,r_r_3.win_odds as win_odds_3
     ,r_r_3.win_popularity as win_popularity_3
     ,safe_divide(r_r_3.win_popularity, coalesce(t_r_h_c_3.num_horses, r_r_3.num_horses)) as popularity_rate_3 -- 全体に対する人気の割合
-    ,safe_divide(r_r_3.win_popularity-r_r_3.finish_position, coalesce(t_r_h_c_3.num_horses, r_r_3.num_horses)) as upside_rate_3 -- 人気に対してどの程度着順が上振れるか(プラスだと上振れ)
+    ,IF(r_r_3.finish_position > 0, safe_divide(r_r_3.win_popularity-r_r_3.finish_position, coalesce(t_r_h_c_3.num_horses, r_r_3.num_horses)), NULL) as upside_rate_3 -- 人気に対してどの程度着順が上振れるか(プラスだと上振れ。finish_position=0(取消等)はNULL・Issue #479)
     ,r_r_3.idm as idm_3
     ,r_r_3.improvement_code as improvement_code_3
     ,r_r_3.late_start as late_start_3
@@ -245,7 +245,7 @@ with temp_race_horse_count as (
     ,r_r_4.win_odds as win_odds_4
     ,r_r_4.win_popularity as win_popularity_4
     ,safe_divide(r_r_4.win_popularity, coalesce(t_r_h_c_4.num_horses, r_r_4.num_horses)) as popularity_rate_4 -- 全体に対する人気の割合
-    ,safe_divide(r_r_4.win_popularity-r_r_4.finish_position, coalesce(t_r_h_c_4.num_horses, r_r_4.num_horses)) as upside_rate_4 -- 人気に対してどの程度着順が上振れるか(プラスだと上振れ)
+    ,IF(r_r_4.finish_position > 0, safe_divide(r_r_4.win_popularity-r_r_4.finish_position, coalesce(t_r_h_c_4.num_horses, r_r_4.num_horses)), NULL) as upside_rate_4 -- 人気に対してどの程度着順が上振れるか(プラスだと上振れ。finish_position=0(取消等)はNULL・Issue #479)
     ,r_r_4.idm as idm_4
     ,r_r_4.improvement_code as improvement_code_4
     ,r_r_4.late_start as late_start_4
@@ -271,7 +271,7 @@ with temp_race_horse_count as (
     ,r_r_5.win_odds as win_odds_5
     ,r_r_5.win_popularity as win_popularity_5
     ,safe_divide(r_r_5.win_popularity, coalesce(t_r_h_c_5.num_horses, r_r_5.num_horses)) as popularity_rate_5 -- 全体に対する人気の割合
-    ,safe_divide(r_r_5.win_popularity-r_r_5.finish_position, coalesce(t_r_h_c_5.num_horses, r_r_5.num_horses)) as upside_rate_5 -- 人気に対してどの程度着順が上振れるか(プラスだと上振れ)
+    ,IF(r_r_5.finish_position > 0, safe_divide(r_r_5.win_popularity-r_r_5.finish_position, coalesce(t_r_h_c_5.num_horses, r_r_5.num_horses)), NULL) as upside_rate_5 -- 人気に対してどの程度着順が上振れるか(プラスだと上振れ。finish_position=0(取消等)はNULL・Issue #479)
     ,r_r_5.idm as idm_5
     ,r_r_5.improvement_code as improvement_code_5
     ,r_r_5.late_start as late_start_5
