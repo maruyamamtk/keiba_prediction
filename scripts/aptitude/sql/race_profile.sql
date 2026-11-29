@@ -9,7 +9,7 @@
    - agari_z: 上位3頭の上がり3Fを「芝ダ×距離」の中で標準化（競馬場をまたぐ）。(+) = 上がりがかかった
    - lap_z  : ラップの形（勝ち馬の上がり3Fの1Fあたり − それより前の1Fあたり）を「競馬場×芝ダ×距離」で標準化
               (+) = 前傾（ハイペース・消耗戦） / (−) = 後傾（スロー・上がり勝負）
-   - time_z : 勝ち時計を「競馬場×芝ダ×距離」で標準化（馬場状態では分けない）。(+) = 時計がかかった
+   - time_z : 勝ち時計を「芝ダ×距離」で標準化（競馬場をまたぐ。馬場状態でも分けない）。(+) = 時計がかかった
    ⚠ pace_z / agari_z はレース後に確定する値。過去走の集計にだけ使うこと（当該レースの特徴量には使わない）
    ⚠ 標準化の平均・標準偏差は全期間で計算している（分析用）。TE で使う段階で as-of にするか判断する
 */
@@ -103,9 +103,9 @@ select
   -- ラップの形: 競馬場×芝ダ×距離で標準化（コースごとに典型的な形が違うため）。+ = 前傾（ハイペース・消耗戦）
   if(count(lap_balance) over w_course >= 30,
      safe_divide(lap_balance - avg(lap_balance) over w_course, stddev(lap_balance) over w_course), null) as lap_z,
-  -- 全体時計: 勝ち時計を競馬場×芝ダ×距離で標準化（馬場状態では分けない。道悪は「時計がかかった」）。+ = 時計がかかった
-  if(count(win_time) over w_course >= 30,
-     safe_divide(win_time - avg(win_time) over w_course, stddev(win_time) over w_course), null) as time_z
+  -- 全体時計: 勝ち時計を芝ダ×距離で標準化（競馬場をまたぐ。馬場状態でも分けない。道悪は「時計がかかった」）。+ = 時計がかかった
+  if(count(win_time) over w_surface >= 30,
+     safe_divide(win_time - avg(win_time) over w_surface, stddev(win_time) over w_surface), null) as time_z
 from joined
 window
   w as (partition by venue_code, course_type, distance, track_cond_group),
