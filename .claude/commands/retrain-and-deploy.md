@@ -36,11 +36,11 @@
 
 - 現行 train.py は `LGBMRankerMulti` 単一構成のため `--model-type` 引数は存在しません（指定するとエラー）。
 - `--test-days 150 --calibration-days 90` は `scripts/monthly_retrain.py` の自動フローと同じ値。
-  train/valid/testの3分割＋リフィットを行い、**NDCG@3/AUC/Recall@3はtest（学習・検証のどちらにも
+  train/valid/testの3分割＋リフィットを行い、**NDCG@5/Recall@5/AUC（参考で@3）はtest（学習・検証のどちらにも
   一切使われていない真に未見データ）で評価**される（Issue #430）。省略するとtrain/valid2分割の
   従来動作に戻り、ステップ3.5のリーク対策と整合しなくなるため、手動実行時も必ず指定すること。
 - 完了まで数時間かかる場合があります（Optunaチューニングあり）
-- 完了後、検証指標 **NDCG@3 / AUC / Recall@3**（参考水準: NDCG@3≈0.57 / AUC≈0.81 / Recall@3≈0.51）を確認し、前回より大幅に悪化していないことを確認してください
+- 完了後、検証指標 **NDCG@5 / AUC** と、同じtest期間の市場ベースライン（`market_metrics`・基準オッズ順）を確認してください。月次自動フローの品質ゲート①と同じく **NDCG@5(モデル) − NDCG@5(市場) ≥ 0.0 かつ AUC ≥ 0.78** を合格の目安とする（Issue #481。参考水準: 20260927モデルで NDCG@5 0.654 / 市場 0.644 / AUC 0.800。着順0除外後の値）
 
 ## ステップ3: GCSへのアップロードを確認
 
@@ -125,7 +125,7 @@ train/valid/testの3分割にし、testを学習・検証のどちらにも使�
 全ステップが完了したら以下を報告してください：
 
 - 特徴量パイプライン: 生成行数・カラム数
-- 学習結果（ranker_multi）: NDCG@3 / AUC / Recall@3
+- 学習結果（ranker_multi）: NDCG@5（市場比）/ AUC / Recall@5（参考で@3）
 - GCS保存先: `gs://keiba-prediction-1768734113-keiba-models/lgbm_ranker_multi/{YYYYMMDD}/`
 - デプロイしたCloud Runリビジョン名
 - 翌日 AM 8:00 の `race-day-predict` が自動推論を使用することを案内（model_path未指定で最新GCSモデルを自動採用）

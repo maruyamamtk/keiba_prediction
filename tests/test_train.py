@@ -17,6 +17,7 @@ from src.models.train import (
     CONFIG_PATH,
     build_feature_matrix,
     compute_week_boundaries,
+    compute_market_metrics,
     evaluate_predictions,
     fetch_training_data_from_sql,
     load_config,
@@ -260,6 +261,34 @@ class TestEvaluatePredictions:
         assert metrics["recall@5"] == pytest.approx(1.0)
 
 
+class TestComputeMarketMetrics:
+    """compute_market_metricsのテスト（Issue #481）"""
+
+    def test_lower_odds_ranked_higher(self):
+        """基準オッズが低い馬ほど上位とみなして評価されること"""
+        df = pd.DataFrame({
+            "finish_position": [1, 2, 3, 4, 5, 0],
+            "base_odds": [1.5, 3.0, 5.0, 10.0, 20.0, 2.0],  # 着順0（取消）は評価対象外
+        })
+        m = compute_market_metrics(df, [6])
+        assert m["ndcg@5"] == pytest.approx(1.0)
+        assert m["recall@3"] == pytest.approx(1.0)
+
+    def test_missing_odds_ranked_last(self):
+        """オッズ欠損の馬は最下位扱いになること"""
+        df = pd.DataFrame({
+            "finish_position": [1, 2, 3, 4],
+            "base_odds": [None, 2.0, 3.0, 4.0],
+        })
+        m = compute_market_metrics(df, [4])
+        # 1着馬が欠損で4番手 → top3 に入るのは2・3着の2頭
+        assert m["recall@3"] == pytest.approx(2 / 3)
+
+    def test_no_odds_column_returns_none(self):
+        df = pd.DataFrame({"finish_position": [1, 2, 3]})
+        assert compute_market_metrics(df, [3]) is None
+
+
 class TestTrainPipeline:
     """train_pipelineのテスト（BigQueryをモック）"""
 
@@ -448,6 +477,9 @@ class TestTrainPipeline:
             assert meta["metrics"]["eval"]["ndcg@3"] == result["metrics"]["ndcg@3"]
             assert meta["metrics"]["train"]["ndcg@3"] == result["train_metrics"]["ndcg@3"]
             assert meta["metrics"]["overfit_gap"] == result["overfit_gap"]
+            # モックデータには base_odds 列がないため市場ベースラインは None（Issue #481）
+            assert result["market_metrics"] is None
+            assert meta["metrics"]["market"] is None
 
     @patch("src.models.train.fetch_training_data")
     def test_train_pipeline_test_days_three_way_split(self, mock_fetch, mock_config, mock_training_df):

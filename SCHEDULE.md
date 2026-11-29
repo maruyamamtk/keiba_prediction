@@ -126,7 +126,7 @@
      （`training_period["test_from"〜"test_to"]`）を確保する（Issue #430）
    - train+validでハイパーパラメータ調整・Early Stopping（従来通り）
    - train+validを結合し、Early Stoppingで決まったラウンド数固定でリフィット（testには一切触れない）
-   - リフィットしたモデルをtestで評価 → **品質ゲート①**: NDCG@3≥0.54 / Recall@3≥0.47 / AUC≥0.78
+   - リフィットしたモデルをtestで評価 → **品質ゲート①**: NDCG@5（モデル − 同じtest期間の基準オッズ順）≥ 0.0 / AUC≥0.78（Issue #481。期間の難易度に左右されないよう市場比で判定）
 3. 戦略再最適化（`optimize_strategy.py`・test期間の前半90日・校正済み確率・`prob_weight_r=1.0` 固定）
 4. ホールドアウト（OOS）検証（test期間の後半60日・真に未見データ） → **品質ゲート②**: 回収率≥95%
 5. デプロイ（`build_and_push.sh` → `deploy_cloud_run.sh`）
@@ -155,7 +155,7 @@ test期間はモデルの学習・検証（Early Stopping・ハイパーパラ�
 FORCE_RUN=1 ./scripts/monthly_retrain_local.sh
 ```
 
-閾値は CLI で調整可（`--auc-min` / `--ndcg-min` / `--recall-min` / `--recovery-min`）。
+閾値は CLI で調整可（`--auc-min` / `--ndcg5-vs-market-min` / `--recovery-min`）。
 
 #### launchd の導入・確認
 
