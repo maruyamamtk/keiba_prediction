@@ -24,6 +24,7 @@ def make_data(n_groups=60, runs_per_group=800, seed=0, small_groups=0):
         r = a_g + (x * true[g]).sum(axis=1) + rng.normal(0, 0.4, size=n)
         df = pd.DataFrame(x, columns=AXES)
         df["residual"] = r
+        df["x_level"] = rng.normal(0, 1, size=n)  # 補正用の変数（効果なし）
         df["sire"] = f"s{g}"
         df["line"] = f"l{g % 3}"
         df["horse_id"] = [f"h{g}_{i % 20}" for i in range(n)]

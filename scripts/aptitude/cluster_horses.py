@@ -28,8 +28,18 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from aptitude_model import AXES, AXIS_LABELS, CONDITION_AXES, center_within_horse, fit_hierarchy, fit_level, pooled_slope  # noqa: E402
-from cluster_pedigree import CATEGORIES, CATEGORY_LABELS, choose_k, cluster_distribution, label_cluster  # noqa: E402
+from aptitude_model import (  # noqa: E402
+    AXES,
+    AXIS_LABELS,
+    CONDITION_AXES,
+    EST_AXES,
+    EST_CONDITION_AXES,
+    center_within_horse,
+    fit_hierarchy,
+    fit_level,
+    pooled_slope,
+)
+from cluster_pedigree import CATEGORIES, CATEGORY_LABELS, choose_k, cluster_distribution, label_cluster, winsorize  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -73,12 +83,12 @@ def clean_race_name(name: str) -> str:
 def horse_prior(df: pd.DataFrame, sire: pd.DataFrame, bms: pd.DataFrame, base: np.ndarray) -> pd.DataFrame:
     """馬ごとの事前分布（父馬と母父馬の加重平均）。片方が分からなければ、分かる方と全体平均で埋める。"""
     h = df[["horse_id", "sire_name", "broodmare_sire_name"]].drop_duplicates("horse_id")
-    s = h[["sire_name"]].merge(sire[["sire_name"] + AXES], on="sire_name", how="left")[AXES].to_numpy()
-    b = h[["broodmare_sire_name"]].merge(bms[["broodmare_sire_name"] + AXES], on="broodmare_sire_name", how="left")[AXES].to_numpy()
+    s = h[["sire_name"]].merge(sire[["sire_name"] + EST_AXES], on="sire_name", how="left")[EST_AXES].to_numpy()
+    b = h[["broodmare_sire_name"]].merge(bms[["broodmare_sire_name"] + EST_AXES], on="broodmare_sire_name", how="left")[EST_AXES].to_numpy()
     s = np.where(np.isnan(s), base, s)
     b = np.where(np.isnan(b), base, b)
     out = h[["horse_id"]].copy()
-    out[AXES] = SIRE_WEIGHT * s + (1 - SIRE_WEIGHT) * b
+    out[EST_AXES] = SIRE_WEIGHT * s + (1 - SIRE_WEIGHT) * b
     return out
 
 
@@ -88,7 +98,7 @@ def run_split_reliability(centered: pd.DataFrame, base: np.ndarray, sigma2: floa
     d["half"] = d.groupby("horse_id").cumcount() % 2
     fits = []
     for h in (0, 1):
-        f = fit_level(d[d["half"] == h], "horse_id", AXES, base, sigma2, min_sxx=HORSE_MIN_SXX).set_index("horse_id")
+        f = fit_level(d[d["half"] == h], "horse_id", EST_AXES, base, sigma2, min_sxx=HORSE_MIN_SXX).set_index("horse_id")
         fits.append(f[f["n_runs"] >= MIN_RUNS_RELIABILITY // 2])
     common = fits[0].index.intersection(fits[1].index)
     logger.info("reliability horses: %d", len(common))
@@ -98,7 +108,7 @@ def run_split_reliability(centered: pd.DataFrame, base: np.ndarray, sigma2: floa
 def category_scores(centered: pd.DataFrame, glob: pd.DataFrame, cat: str, sigma2: float) -> pd.DataFrame:
     """カテゴリ内の馬の8軸。条件軸はカテゴリ内の出走で推定し直し（馬全体の値に縮約）、残りは馬全体の値。"""
     sub = centered[centered["category"] == cat]
-    lv = fit_level(sub, "horse_id", CONDITION_AXES, glob, sigma2, prior_key="horse_id", min_sxx=HORSE_MIN_SXX)
+    lv = fit_level(sub, "horse_id", EST_CONDITION_AXES, glob, sigma2, prior_key="horse_id", min_sxx=HORSE_MIN_SXX)
     fixed = [a for a in AXES if a not in CONDITION_AXES]
     return lv[["horse_id", "n_runs"] + CONDITION_AXES].merge(glob[["horse_id"] + fixed], on="horse_id", how="left")
 
@@ -115,8 +125,9 @@ def to_effect(scores: pd.DataFrame, x_sd: pd.Series, fit_mask: np.ndarray) -> pd
 
 def cluster_category(scores: pd.DataFrame, weight: np.ndarray, wins: pd.DataFrame, meta: pd.DataFrame, cat: str) -> dict:
     fit_mask = (scores["n_runs"] >= MIN_RUNS_FIT).to_numpy()
-    sd = scores.loc[fit_mask, CLUSTER_AXES].to_numpy().std(0)
-    x_all = scores[CLUSTER_AXES].to_numpy() / sd * weight
+    x_raw = winsorize(scores[CLUSTER_AXES].to_numpy(), fit_mask)
+    sd = x_raw[fit_mask].std(0)
+    x_all = x_raw / sd * weight
     x_fit = x_all[fit_mask]
     k, k_table, gm = choose_k(x_fit, min_ari=MIN_ARI)
     order = np.argsort(-np.bincount(gm.predict(x_fit), minlength=k))
@@ -134,7 +145,7 @@ def cluster_category(scores: pd.DataFrame, weight: np.ndarray, wins: pd.DataFram
     for c in range(k):
         mem_all = fitted[fitted["cluster"] == c]
         mem_g = graded[graded["cluster"] == c]
-        center = {a: float(np.average(mem_all[a], weights=mem_all["n_runs"])) for a in AXES}
+        center = {a: float(mem_all[a].median()) for a in AXES}  # 中央値（外れ値に引っ張られないように）
         # 名前は「各軸のばらつきに対してどれだけ偏っているか」で付ける
         clusters.append(
             {
@@ -211,11 +222,11 @@ def main() -> None:
 
     centered = center_within_horse(df, "perf_idm")
     sigma2 = float(centered["residual"].var())
-    base = pooled_slope(centered, AXES, "horse_id")
+    base = pooled_slope(centered, EST_AXES, "horse_id")
     sire = fit_hierarchy(centered, "sire_name", "sire_line_code", [])["global"]
     bms = fit_hierarchy(centered, "broodmare_sire_name", "broodmare_sire_line_code", [])["global"]
     prior = horse_prior(centered, sire, bms, base)
-    glob = fit_level(centered, "horse_id", AXES, prior, sigma2, prior_key="horse_id", min_sxx=HORSE_MIN_SXX)
+    glob = fit_level(centered, "horse_id", EST_AXES, prior, sigma2, prior_key="horse_id", min_sxx=HORSE_MIN_SXX)
     reliability = run_split_reliability(centered, base, sigma2)
     logger.info("horse reliability: %s", reliability)
     weight = np.sqrt(np.clip([reliability[a] for a in CLUSTER_AXES], 0.05, 1.0))

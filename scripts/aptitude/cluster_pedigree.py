@@ -58,6 +58,9 @@ DEFAULT_MIN_RUNS = 100
 K_RANGE = range(3, 7)
 LABEL_THRESHOLD = 0.35  # クラスタ名に使う軸の最小値（クラスタリング空間での標準偏差の単位）
 MIN_WEIGHT = 0.05  # 信頼性がこれ未満の軸もこの重みで残す
+# GMM の分散はクラスタ間で共通（tied）にする。クラスタごとに分散を持たせる（diag）と、ばらつきの大きいクラスタが
+# どの向きの外れ値も吸い込み、学習した馬の 27〜48% が「最も近い中心ではないクラスタ」に入っていた（名前と中身の食い違い）
+COVARIANCE_TYPE = "tied"
 MIN_CLUSTER_SIZE = 5  # どのクラスタも、学習した頭数の MIN_CLUSTER_SHARE 以上かつこの頭数以上
 MIN_CLUSTER_SHARE = 0.03
 MIN_ARI = 0.7  # 安定性がこれ以上の K の中で BIC 最小を選ぶ（なければ BIC 最小）。馬単位（cluster_horses）と同じ
@@ -85,6 +88,17 @@ def to_effect(df: pd.DataFrame, x_sd: pd.Series, fit_mask: pd.Series) -> pd.Data
     return out
 
 
+def winsorize(x: np.ndarray, fit_mask: np.ndarray, lo: float = 1, hi: float = 99) -> np.ndarray:
+    """列ごとに、学習対象の lo〜hi パーセンタイルの範囲に切り詰める。
+
+    GMM は、どの向きに極端な個体でも、ばらつきの最も大きいクラスタに高い確率で割り当てる。
+    その結果、クラスタの平均とは逆向きの外れ値が混ざり、名前と中身が食い違う（例: 「スロー向き」に入ったハイペース型）。
+    """
+    lo_v = np.percentile(x[fit_mask], lo, axis=0)
+    hi_v = np.percentile(x[fit_mask], hi, axis=0)
+    return np.clip(x, lo_v, hi_v)
+
+
 def feature_matrix(
     scores: pd.DataFrame, fit_mask: pd.Series, reliability: dict[str, float], axes: list[str] = AXES
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -93,7 +107,7 @@ def feature_matrix(
     信頼性（産駒を2つに分けたときの相関）≒ 推定値の分散のうち本当の差が占める割合。
     平方根を掛けると、各軸の分散が「本当の差」の大きさに比例する。
     """
-    x = scores[axes].to_numpy()
+    x = winsorize(scores[axes].to_numpy(), fit_mask.to_numpy())
     sd = x[fit_mask.to_numpy()].std(0)
     weight = np.sqrt(np.clip([reliability.get(a, 0.0) for a in axes], MIN_WEIGHT, 1.0))
     return x / sd * weight, weight
@@ -101,12 +115,12 @@ def feature_matrix(
 
 def bootstrap_ari(x: np.ndarray, k: int, n_boot: int = 20, seed: int = 0) -> float:
     """ブートストラップ標本で学習したモデルの割り当てが、全体で学習したものとどれだけ一致するか。"""
-    ref = GaussianMixture(k, covariance_type="diag", n_init=5, random_state=seed).fit(x).predict(x)
+    ref = GaussianMixture(k, covariance_type=COVARIANCE_TYPE, n_init=5, random_state=seed).fit(x).predict(x)
     rng = np.random.default_rng(seed)
     scores = []
     for b in range(n_boot):
         idx = rng.integers(0, len(x), len(x))
-        m = GaussianMixture(k, covariance_type="diag", n_init=3, random_state=seed + b + 1).fit(x[idx])
+        m = GaussianMixture(k, covariance_type=COVARIANCE_TYPE, n_init=3, random_state=seed + b + 1).fit(x[idx])
         scores.append(adjusted_rand_score(ref, m.predict(x)))
     return float(np.mean(scores))
 
@@ -124,7 +138,7 @@ def choose_k(x: np.ndarray, min_ari: float | None = None) -> tuple[int, list[dic
     for k in K_RANGE:
         if len(x) < k * 8:
             break
-        gm = GaussianMixture(k, covariance_type="diag", n_init=10, random_state=0).fit(x)
+        gm = GaussianMixture(k, covariance_type=COVARIANCE_TYPE, n_init=10, random_state=0).fit(x)
         models[k] = gm
         smallest = int(np.bincount(gm.predict(x), minlength=k).min())
         rows.append({"k": k, "bic": float(gm.bic(x)), "ari": round(bootstrap_ari(x, k), 3), "smallest": smallest})
@@ -196,7 +210,8 @@ def cluster_one(scores: pd.DataFrame, name_col: str, category: str, reliability:
     idm_sd = fitted[axes].std()
     for c in range(k):
         mem = fitted[fitted["cluster"] == c]
-        idm_center = {a: float(np.average(mem[a], weights=mem["n_runs"])) if len(mem) else 0.0 for a in AXES}
+        # 中心は中央値（外れ値に引っ張られないように）
+        idm_center = {a: float(mem[a].median()) if len(mem) else 0.0 for a in AXES}
         # 名前は「各軸のばらつきに対してどれだけ偏っているか」で付ける（馬単位と同じ）。対象はクラスタリングに使った軸だけ
         label_basis = {a: idm_center[a] / idm_sd[a] for a in axes}
         top = mem.assign(score=mem["cluster_prob"] * np.log1p(mem["n_runs"])).nlargest(12, "score")
@@ -259,7 +274,7 @@ def run(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         for cat in ["global"] + CATEGORIES:
             fit_mask = res[cat]["n_runs"] >= MIN_RUNS.get(cat, DEFAULT_MIN_RUNS)
             scores = to_effect(res[cat], x_sd, fit_mask)
-            ent_report["tau"][cat] = {a: round(float(np.sqrt(v)) * 2 * float(x_sd[a]), 2) for a, v in res[cat].attrs["tau2"].items()}
+            ent_report["tau"][cat] = {a: round(float(np.sqrt(v)) * 2 * float(x_sd[a]), 2) for a, v in res[cat].attrs["tau2"].items() if a in AXES}
             # 重みには、推定が安定しているカテゴリ共通の信頼性を使う（カテゴリ別は父馬が少なく値がぶれる）
             out, summary = cluster_one(scores, name_col, cat, rel["global"])
             logger.info("%s / %s: K=%d (fit %d)", entity, cat, summary["k"], summary["n_fit"])

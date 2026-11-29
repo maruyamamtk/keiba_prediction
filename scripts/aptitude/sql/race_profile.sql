@@ -4,9 +4,10 @@
    - category: 既存 distance_band に揃えた6カテゴリ
    - コース属性: aptitude.course_master（config/course_master.csv）を venue × 芝ダ × 内外 で結合
    - inner_outer: BAA から抽出（aptitude.race_inner_outer）。欠損は 競馬場×芝ダ×距離 の最頻値で補完
-   - pace_z / agari_z: 同じ「競馬場×芝ダ×距離×馬場状態グループ」の中で標準化
-       pace_z  (+) = ハイペース（先頭の前半3Fが速い）
-       agari_z (+) = 上がりがかかった（上位3頭の後半3Fが遅い）
+   - pace_z : 同じ「競馬場×芝ダ×距離×馬場状態グループ」の中で標準化（件数不足なら馬場状態を外す）
+              (+) = ハイペース（先頭の前半3Fが速い）
+   - agari_z: 同じ「競馬場×芝ダ×距離」の中で標準化。馬場状態では分けない（道悪で上がりがかかったことを残すため）
+              (+) = 上がりがかかった（上位3頭の後半3Fが遅い）
    ⚠ pace_z / agari_z はレース後に確定する値。過去走の集計にだけ使うこと（当該レースの特徴量には使わない）
    ⚠ 標準化の平均・標準偏差は全期間で計算している（分析用）。TE で使う段階で as-of にするか判断する
 */
@@ -81,10 +82,17 @@ with ri as (
 )
 select
   *,
-  -- 標準化（グループ内の件数が30未満なら NULL）
-  if(count(leader_front_3f) over w >= 30,
-     -safe_divide(leader_front_3f - avg(leader_front_3f) over w, stddev(leader_front_3f) over w), null) as pace_z,
-  if(count(top3_last_3f) over w >= 30,
-     safe_divide(top3_last_3f - avg(top3_last_3f) over w, stddev(top3_last_3f) over w), null) as agari_z
+  -- ペース: 競馬場×芝ダ×距離×馬場状態の中で標準化。その条件のレースが30未満なら馬場状態を外した基準で標準化する
+  case
+    when count(leader_front_3f) over w >= 30
+      then -safe_divide(leader_front_3f - avg(leader_front_3f) over w, stddev(leader_front_3f) over w)
+    when count(leader_front_3f) over w_course >= 30
+      then -safe_divide(leader_front_3f - avg(leader_front_3f) over w_course, stddev(leader_front_3f) over w_course)
+  end as pace_z,
+  -- 上がり: 競馬場×芝ダ×距離の中で標準化（馬場状態では分けない）。道悪で上がりがかかったレースを「かかった」と数えるため
+  if(count(top3_last_3f) over w_course >= 30,
+     safe_divide(top3_last_3f - avg(top3_last_3f) over w_course, stddev(top3_last_3f) over w_course), null) as agari_z
 from joined
-window w as (partition by venue_code, course_type, distance, track_cond_group)
+window
+  w as (partition by venue_code, course_type, distance, track_cond_group),
+  w_course as (partition by venue_code, course_type, distance)

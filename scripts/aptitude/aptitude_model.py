@@ -21,6 +21,12 @@ import pandas as pd
 AXES = ["x_growth", "x_surface", "x_distance", "x_agari", "x_pace", "x_slope", "x_left", "x_straight"]
 # カテゴリ内で推定する軸（成長型・芝ダ・距離はカテゴリ共通で推定する）
 CONDITION_AXES = ["x_agari", "x_pace", "x_slope", "x_left", "x_straight"]
+# 補正用の変数（推定には入れるが、適性の軸としては表示・クラスタリングしない）。
+# x_level = 出走馬の発走前 IDM の平均。クラスが上がるほどペースが速く上がりも速くなるので、
+# これを入れないと「クラスを上がって強くなった馬」が「ハイペース・上がり速い向き」に見えてしまう
+CONTROL_AXES = ["x_level"]
+EST_AXES = AXES + CONTROL_AXES
+EST_CONDITION_AXES = CONDITION_AXES + CONTROL_AXES
 
 AXIS_LABELS = {
     "x_growth": ("早熟", "古馬で伸びる"),
@@ -170,17 +176,17 @@ def fit_hierarchy(
     df = df[df[entity_col].notna()].copy()
     df[line_col] = df[line_col].fillna("unknown")
     sigma2 = float(df["residual"].var())
-    base = pooled_slope(df, AXES, entity_col)
+    base = pooled_slope(df, EST_AXES, entity_col)
 
-    line = fit_level(df, line_col, AXES, base, sigma2)
-    glob = fit_level(df, entity_col, AXES, line, sigma2, prior_key=line_col)
+    line = fit_level(df, line_col, EST_AXES, base, sigma2)
+    glob = fit_level(df, entity_col, EST_AXES, line, sigma2, prior_key=line_col)
     attrs = dict(glob.attrs)
     glob = glob.merge(df[[entity_col, line_col]].drop_duplicates(entity_col), on=entity_col, how="left")
     glob.attrs = attrs
     result = {"line": line, "global": glob}
     for cat in categories:
         sub = df[df["category"] == cat]
-        lv = fit_level(sub, entity_col, CONDITION_AXES, glob, sigma2, prior_key=entity_col)
+        lv = fit_level(sub, entity_col, EST_CONDITION_AXES, glob, sigma2, prior_key=entity_col)
         fixed = [a for a in AXES if a not in CONDITION_AXES]
         attrs = dict(lv.attrs)
         lv = lv.merge(glob[[entity_col, line_col] + fixed + [f"{a}_se" for a in fixed]], on=entity_col, how="left")
@@ -198,16 +204,17 @@ def split_half_reliability(df: pd.DataFrame, entity_col: str, axes: list[str], m
     df = df[df[entity_col].notna()]
     half = pd.util.hash_pandas_object(df["horse_id"], index=False).to_numpy() % 2
     sigma2 = float(df["residual"].var())
-    base = pooled_slope(df, axes, entity_col)
+    est = axes + [a for a in CONTROL_AXES if a not in axes]
+    base = pooled_slope(df, est, entity_col)
     fits = []
     for h in (0, 1):
-        f = fit_level(df[half == h], entity_col, axes, base, sigma2)
+        f = fit_level(df[half == h], entity_col, est, base, sigma2)
         fits.append(f[f["n_runs"] >= min_runs // 2].set_index(entity_col))
     common = fits[0].index.intersection(fits[1].index)
     return pd.Series({a: fits[0].loc[common, a].corr(fits[1].loc[common, a]) for a in axes}, name=f"n={len(common)}")
 
 
-def center_within_horse(df: pd.DataFrame, target_col: str, axes: list[str] = AXES) -> pd.DataFrame:
+def center_within_horse(df: pd.DataFrame, target_col: str, axes: list[str] = EST_AXES) -> pd.DataFrame:
     """出来（target_col）と説明変数を馬ごとに中心化し、"residual" 列に入れて返す。
 
     同じ馬の中での比較になるので、馬の能力差は消え、「その馬が条件Aで走るとBよりどれだけ良いか」だけが残る。

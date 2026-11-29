@@ -19,6 +19,9 @@
      x_slope    : ゴール前の坂の高さ / 2m           （+ = 急坂向き）
      x_left     : 左回り=1 / 右回り=0               （+ = 左回り向き）
      x_straight : 最後の直線の長さ / 100m           （+ = 直線の長いコース向き）
+   補正用（適性の軸ではない。推定に入れるだけで、表示・クラスタリングには使わない）
+     x_level    : 出走馬の発走前 IDM の平均 / 10    （レースのレベル。クラスを上がって強くなったことを、
+                                                    ペース・上がりの向き不向きと取り違えないため）
 */
 with rr as (
   select
@@ -29,7 +32,7 @@ with rr as (
   qualify row_number() over (partition by race_id, horse_id order by updated_at desc) = 1
 )
 , hr as (
-  select race_id, horse_id, base_place_odds
+  select race_id, horse_id, base_place_odds, nullif(idm, 0) as pre_idm
   from `{project_id}`.raw.horse_results
   qualify row_number() over (partition by race_id, horse_id order by updated_at desc) = 1
 )
@@ -43,6 +46,7 @@ with rr as (
     if(rr.finish_position <= 3, 1, 0) as top3,
     1 / nullif(hr.base_place_odds, 0) as inv_odds,
     count(*) over (partition by p.race_id) as n_runners,
+    avg(hr.pre_idm) over (partition by p.race_id) as field_pre_idm,
     p.agari_z, p.pace_z, p.goal_slope_height_m, p.direction, p.straight_length_m
   from `{project_id}`.aptitude.race_profile p
   join rr using (race_id)
@@ -69,7 +73,8 @@ select
   pace_z as x_pace,
   goal_slope_height_m / 2 as x_slope,
   case direction when 'left' then 1.0 when 'right' then 0.0 end as x_left,
-  straight_length_m / 100 as x_straight
+  straight_length_m / 100 as x_straight,
+  field_pre_idm / 10 as x_level
 from e2
 where inv_odds is not null
   and sire_name is not null
