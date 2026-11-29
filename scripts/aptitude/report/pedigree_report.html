@@ -114,6 +114,7 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
       <li><span><b>馬ごとのタイプは、父馬:母父馬 = 2:1 の血統の値を出発点に、その馬自身の成績で補正しています。</b>出走が少ない馬はほぼ血統どおりになり、走るほど本人の成績が効きます。10走未満の馬には「血統寄り」の印を付けました。</span></li>
       <li><span><b>馬は、まずコース×距離帯（芝 短・マイル・中・長、ダ 短・中長）に分け、その中でクラスタリングしています。</b>入力は成長型と5つの条件軸（上がり・ペース・坂・回り・直線長）です。芝ダ・距離はカテゴリ分けに使った軸なので入れず、表に参考として載せています。上がり・ペースなどの条件軸は、そのカテゴリの出走だけで推定し直しています。</span></li>
       <li><span><b>多くのカテゴリで「直線が長い・左回り向き（東京・新潟型）」と「小回り・右回り向き（中山・内回り型）」に分かれます。</b>芝の長距離では「古馬で伸びる型」と「早熟型」が分かれます。</span></li>
+      <li><span><b>父馬・母父馬も同じ方法で、カテゴリの中では成長型と5つの条件軸だけでクラスタリングしています。</b>血統ではコース形状の差が小さいので、主にペースと上がりで分かれます（例: ダ中長距離の父馬は「ハイペース・上がり速い型」のシニスターミニスター・ヘニーヒューズと、「スロー・上がりかかる型」のダイワメジャー・ディープインパクト）。</span></li>
       <li><span><b>血統で安定して測れるのは、芝ダ・距離・ペース・上がり・成長型です。</b>坂・回り・直線の長さは、血統より馬個体で決まる部分が大きいようです。</span></li>
     </ul>
   </section>
@@ -167,7 +168,7 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
         <div class="table-scroll short" id="h-rel"></div>
         <div class="table-scroll short" id="h-k"></div>
       </div>
-      <p class="note">信頼性は、各馬の全出走を交互に2つに分けて推定した値の相関です（30走以上の馬、血統の補正なし）。クラスタリングでは各軸をこの値の平方根で重み付けしています。K は 3〜6 のうち、安定性 0.7 以上の中で BIC が最小のものです（0.7 以上がなければ BIC 最小）。</p>
+      <p class="note">信頼性は、各馬の全出走を交互に2つに分けて推定した値の相関です（30走以上の馬、血統の補正なし）。クラスタリングでは各軸をこの値の平方根で重み付けしています。K は 3〜6 のうち、どのクラスタも学習した頭数の3%以上（最低5頭）になるものの中で、安定性 0.7 以上なら BIC 最小、なければ BIC 最小です。</p>
     </section>
   </div>
 
@@ -198,7 +199,7 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
         <div class="table-scroll short" id="p-rel"></div>
         <div class="table-scroll short" id="p-k"></div>
       </div>
-      <p class="note">信頼性は、産駒を馬単位で2つに分けて推定した値の相関です。K は 3〜6 の中で BIC が最小のものです。</p>
+      <p class="note">信頼性は、産駒を馬単位で2つに分けて推定した値の相関です。K は 3〜6 のうち、どのクラスタも学習した頭数の3%以上（最低5頭）になるものの中で、安定性 0.7 以上なら BIC 最小、なければ BIC 最小です。</p>
     </section>
   </div>
 </div>
@@ -358,18 +359,20 @@ td.wins { white-space: normal; min-width: 16em; max-width: 24em; font-size: .76r
     const ent = P.entities[state.entity], s = ent.categories[state.cat], rel = ent.reliability.global, name = ENT[state.entity];
     $("p-title").textContent = `${name} · ${s.category_label}のクラスタ`;
     const ari = s.k_table.find((r) => r.k === s.k)?.ari ?? 0;
-    $("p-note").textContent = `${s.category === "global" ? "全カテゴリの出走" : "このカテゴリの出走"}が ${s.min_runs} 走以上の${name} ${s.n_fit} 頭で学習。K=${s.k}、安定性 ARI ${ari.toFixed(2)}。薄い文字の軸は信頼性 0.2 未満。`;
+    const cax = s.cluster_axes, rax = AXES.filter((a) => !cax.includes(a));
+    $("p-note").textContent = `${s.category === "global" ? "全カテゴリの出走" : "このカテゴリの出走"}が ${s.min_runs} 走以上の${name} ${s.n_fit} 頭で学習。K=${s.k}、安定性 ARI ${ari.toFixed(2)}。` +
+      (s.category === "global" ? "8軸すべてを使っています。" : "入力は成長型と5つの条件軸です（芝ダ・距離はカテゴリ分けに使った軸なので入れず、表に参考として載せています）。") + "薄い文字の軸は信頼性 0.2 未満。";
     $("p-cards").innerHTML = s.clusters.map((c, i) => `<article class="card">
       <div class="card-head">${clNo(i)}<h3>${esc(c.label)}</h3><span class="size num">${c.size}頭 · 産駒 ${c.n_runs.toLocaleString()}走</span></div>
-      ${profileBars(c.center_idm, rel)}
+      ${profileBars(c.center_idm, rel, cax)}
       <div class="sub">代表</div>
       <ul class="list">${c.members.slice(0, 10).map((m) => `<li>${esc(m.name)} <span class="p num">${Math.round(m.prob * 100)}%</span></li>`).join("")}</ul>
     </article>`).join("");
     renderScatter(s);
     $("p-major-title").textContent = `主要な${name}の8軸`;
     const major = [...s.major].sort((a, b) => a.cluster - b.cluster || b.n_runs - a.n_runs);
-    $("p-major").innerHTML = `<table><thead><tr><th class="first">クラスタ</th><th>所属確率</th><th>${name}</th><th>産駒の出走</th>${AXES.map(axHead).join("")}</tr></thead><tbody>${
-      major.map((r) => `<tr><td class="first">${clNo(r.cluster)}</td><td class="n">${Math.round(r.prob * 100)}%</td><td><b>${esc(r.name)}</b></td><td class="n">${r.n_runs.toLocaleString()}</td>${AXES.map((a) => axCell(a, r[a])).join("")}</tr>`).join("")
+    $("p-major").innerHTML = `<table><thead><tr><th class="first">クラスタ</th><th>所属確率</th><th>${name}</th><th>産駒の出走</th>${cax.map((a) => axHead(a)).join("")}${rax.map((a) => axHead(a, true)).join("")}</tr></thead><tbody>${
+      major.map((r) => `<tr><td class="first">${clNo(r.cluster)}</td><td class="n">${Math.round(r.prob * 100)}%</td><td><b>${esc(r.name)}</b></td><td class="n">${r.n_runs.toLocaleString()}</td>${cax.map((a) => axCell(a, r[a])).join("")}${rax.map((a) => axCell(a, r[a]).replace('<td class="ax"', '<td class="ax" style="opacity:.6"')).join("")}</tr>`).join("")
     }</tbody></table>`;
     $("p-rel").innerHTML = relTable([["父馬", P.entities.sire.reliability.global], ["母父馬", P.entities.broodmare_sire.reliability.global]]);
     $("p-k").innerHTML = kTable(s.k_table, s.k);

@@ -26,7 +26,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from sklearn.mixture import GaussianMixture
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from aptitude_model import AXES, AXIS_LABELS, CONDITION_AXES, center_within_horse, fit_hierarchy, fit_level, pooled_slope  # noqa: E402
@@ -119,8 +118,7 @@ def cluster_category(scores: pd.DataFrame, weight: np.ndarray, wins: pd.DataFram
     sd = scores.loc[fit_mask, CLUSTER_AXES].to_numpy().std(0)
     x_all = scores[CLUSTER_AXES].to_numpy() / sd * weight
     x_fit = x_all[fit_mask]
-    k, k_table = choose_k(x_fit, min_ari=MIN_ARI)
-    gm = GaussianMixture(k, covariance_type="diag", n_init=10, random_state=0).fit(x_fit)
+    k, k_table, gm = choose_k(x_fit, min_ari=MIN_ARI)
     order = np.argsort(-np.bincount(gm.predict(x_fit), minlength=k))
     proba = gm.predict_proba(x_all)[:, order]
     scores = scores.assign(cluster=proba.argmax(1), cluster_prob=proba.max(1)).set_index("horse_id").join(meta)

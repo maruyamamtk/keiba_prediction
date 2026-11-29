@@ -58,6 +58,16 @@ DEFAULT_MIN_RUNS = 100
 K_RANGE = range(3, 7)
 LABEL_THRESHOLD = 0.35  # クラスタ名に使う軸の最小値（クラスタリング空間での標準偏差の単位）
 MIN_WEIGHT = 0.05  # 信頼性がこれ未満の軸もこの重みで残す
+MIN_CLUSTER_SIZE = 5  # どのクラスタも、学習した頭数の MIN_CLUSTER_SHARE 以上かつこの頭数以上
+MIN_CLUSTER_SHARE = 0.03
+MIN_ARI = 0.7  # 安定性がこれ以上の K の中で BIC 最小を選ぶ（なければ BIC 最小）。馬単位（cluster_horses）と同じ
+# カテゴリ内のクラスタリングに使う軸。芝ダ・距離はカテゴリ分けそのものに使った軸なので入れない（馬単位と同じ考え方）。
+# 「カテゴリ共通」は8軸すべてを使う
+CATEGORY_CLUSTER_AXES = ["x_growth"] + CONDITION_AXES
+
+
+def cluster_axes_for(category: str) -> list[str]:
+    return AXES if category == "global" else CATEGORY_CLUSTER_AXES
 
 
 def to_effect(df: pd.DataFrame, x_sd: pd.Series, fit_mask: pd.Series) -> pd.DataFrame:
@@ -75,15 +85,17 @@ def to_effect(df: pd.DataFrame, x_sd: pd.Series, fit_mask: pd.Series) -> pd.Data
     return out
 
 
-def feature_matrix(scores: pd.DataFrame, fit_mask: pd.Series, reliability: dict[str, float]) -> tuple[np.ndarray, np.ndarray]:
+def feature_matrix(
+    scores: pd.DataFrame, fit_mask: pd.Series, reliability: dict[str, float], axes: list[str] = AXES
+) -> tuple[np.ndarray, np.ndarray]:
     """クラスタリング用の特徴量。軸ごとに標準化し、信頼性の平方根で重みを付ける。
 
     信頼性（産駒を2つに分けたときの相関）≒ 推定値の分散のうち本当の差が占める割合。
     平方根を掛けると、各軸の分散が「本当の差」の大きさに比例する。
     """
-    x = scores[AXES].to_numpy()
+    x = scores[axes].to_numpy()
     sd = x[fit_mask.to_numpy()].std(0)
-    weight = np.sqrt(np.clip([reliability.get(a, 0.0) for a in AXES], MIN_WEIGHT, 1.0))
+    weight = np.sqrt(np.clip([reliability.get(a, 0.0) for a in axes], MIN_WEIGHT, 1.0))
     return x / sd * weight, weight
 
 
@@ -99,21 +111,29 @@ def bootstrap_ari(x: np.ndarray, k: int, n_boot: int = 20, seed: int = 0) -> flo
     return float(np.mean(scores))
 
 
-def choose_k(x: np.ndarray, min_ari: float | None = None) -> tuple[int, list[dict]]:
+def choose_k(x: np.ndarray, min_ari: float | None = None) -> tuple[int, list[dict], GaussianMixture]:
     """K=3〜6 の中で BIC 最小の K を選ぶ。安定性（ARI）は参考として記録する。
 
     父馬の適性は連続的に広がっており、どの K でも ARI は 0.3〜0.6 にとどまる（くっきり分かれた型はない）。
     そのため父馬では ARI で K を絞らず、境界のあいまいさは所属確率で示す。
-    min_ari を指定すると、ARI がそれ以上の K の中で BIC 最小を選ぶ（馬単位で使う）。
+    min_ari を指定すると、ARI がそれ以上の K の中で BIC 最小を選ぶ（該当がなければ BIC 最小）。
+    どれかのクラスタが小さすぎる（MIN_CLUSTER_SHARE・MIN_CLUSTER_SIZE 未満）K は候補から外す。
     """
-    rows = []
+    rows, models = [], {}
+    min_size = max(MIN_CLUSTER_SIZE, int(np.ceil(MIN_CLUSTER_SHARE * len(x))))
     for k in K_RANGE:
         if len(x) < k * 8:
             break
-        gm = GaussianMixture(k, covariance_type="diag", n_init=5, random_state=0).fit(x)
-        rows.append({"k": k, "bic": float(gm.bic(x)), "ari": round(bootstrap_ari(x, k), 3)})
-    pool = [r for r in rows if min_ari is None or r["ari"] >= min_ari] or rows
-    return min(pool, key=lambda r: r["bic"])["k"], rows
+        gm = GaussianMixture(k, covariance_type="diag", n_init=10, random_state=0).fit(x)
+        models[k] = gm
+        smallest = int(np.bincount(gm.predict(x), minlength=k).min())
+        rows.append({"k": k, "bic": float(gm.bic(x)), "ari": round(bootstrap_ari(x, k), 3), "smallest": smallest})
+    # 外れ値1〜数頭だけのクラスタができる K は除く（なければ K=3 などの最小 K を候補に残す）
+    sized = [r for r in rows if r["smallest"] >= min_size] or rows[:1]
+    pool = [r for r in sized if min_ari is None or r["ari"] >= min_ari] or sized
+    best = min(pool, key=lambda r: r["bic"])["k"]
+    # 選んだ K のモデルをそのまま返す（学習し直すと分かれ方が変わり、大きさの条件が崩れることがある）
+    return best, rows, models[best]
 
 
 def label_cluster(center: dict[str, float]) -> str:
@@ -140,10 +160,10 @@ def pca_2d(x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 def cluster_one(scores: pd.DataFrame, name_col: str, category: str, reliability: dict[str, float]) -> tuple[pd.DataFrame, dict]:
     min_runs = MIN_RUNS.get(category, DEFAULT_MIN_RUNS)
     fit_mask = scores["n_runs"] >= min_runs
-    x_all, weight = feature_matrix(scores, fit_mask, reliability)
+    axes = cluster_axes_for(category)
+    x_all, weight = feature_matrix(scores, fit_mask, reliability, axes)
     x_fit = x_all[fit_mask.to_numpy()]
-    k, k_table = choose_k(x_fit)
-    gm = GaussianMixture(k, covariance_type="diag", n_init=10, random_state=0).fit(x_fit)
+    k, k_table, gm = choose_k(x_fit, min_ari=MIN_ARI)
     # 番号はクラスタの大きさ順にそろえる（0 = 最大）
     order = np.argsort(-np.bincount(gm.predict(x_fit), minlength=k))
     proba = gm.predict_proba(x_all)[:, order]
@@ -157,12 +177,12 @@ def cluster_one(scores: pd.DataFrame, name_col: str, category: str, reliability:
     fitted = out[out["fit_member"]]
     coords, ratio, loadings = pca_2d(x_fit)
     clusters = []
+    idm_sd = fitted[axes].std()
     for c in range(k):
         mem = fitted[fitted["cluster"] == c]
-        std_center = {a: float(gm.means_[order[c], j]) / max(weight[j], 1e-9) for j, a in enumerate(AXES)}
         idm_center = {a: float(np.average(mem[a], weights=mem["n_runs"])) if len(mem) else 0.0 for a in AXES}
-        # 信頼性の重みを掛けた値で名前を付ける（信頼性の低い軸が名前に出ないように）
-        label_basis = {a: float(gm.means_[order[c], j]) for j, a in enumerate(AXES)}
+        # 名前は「各軸のばらつきに対してどれだけ偏っているか」で付ける（馬単位と同じ）。対象はクラスタリングに使った軸だけ
+        label_basis = {a: idm_center[a] / idm_sd[a] for a in axes}
         top = mem.assign(score=mem["cluster_prob"] * np.log1p(mem["n_runs"])).nlargest(12, "score")
         clusters.append(
             {
@@ -171,7 +191,6 @@ def cluster_one(scores: pd.DataFrame, name_col: str, category: str, reliability:
                 "size": int(len(mem)),
                 "n_runs": int(mem["n_runs"].sum()),
                 "center_idm": idm_center,
-                "center_std": std_center,
                 "members": [
                     {"name": r[name_col], "n_runs": int(r["n_runs"]), "n_offspring": int(r["n_offspring"]), "prob": round(float(r["cluster_prob"]), 2)}
                     for _, r in top.iterrows()
@@ -188,11 +207,12 @@ def cluster_one(scores: pd.DataFrame, name_col: str, category: str, reliability:
         "k": int(k),
         "k_table": k_table,
         "gmm_vs_kmeans_ari": round(float(agree), 3),
-        "weights": {a: round(float(w), 3) for a, w in zip(AXES, weight)},
+        "cluster_axes": axes,
+        "weights": {a: round(float(w), 3) for a, w in zip(axes, weight)},
         "clusters": clusters,
         "pca": {
             "ratio": [round(float(r), 3) for r in ratio],
-            "loadings": [{a: round(float(v), 3) for a, v in zip(AXES, row)} for row in loadings],
+            "loadings": [{a: round(float(v), 3) for a, v in zip(axes, row)} for row in loadings],
             "points": [
                 {"name": r[name_col], "n_runs": int(r["n_runs"]), "cluster": int(r["cluster"]), "prob": round(float(r["cluster_prob"]), 2),
                  "x": round(float(xy[0]), 3), "y": round(float(xy[1]), 3)}
