@@ -161,6 +161,34 @@ def summarize_category(scores: pd.DataFrame, wins: pd.DataFrame, meta: pd.DataFr
     }
 
 
+def fit_horses(df: pd.DataFrame, target: str) -> tuple[pd.DataFrame, pd.DataFrame, np.ndarray, float]:
+    """馬の9軸（カテゴリ共通）。父馬・母父馬の値を事前分布にして、馬自身の出走で更新する。
+
+    Returns: (中心化した出走, 馬ごとの値, 全体の傾き, 残差の分散)
+    """
+    col, scale, _ = TARGETS[target]
+    centered = center_within_horse(df, col, scale=scale)
+    sigma2 = float(centered["residual"].var())
+    base = pooled_slope(centered, EST_AXES, "horse_id")
+    sire = fit_hierarchy(centered, "sire_name", "sire_line_code", [])["global"]
+    bms = fit_hierarchy(centered, "broodmare_sire_name", "broodmare_sire_line_code", [])["global"]
+    prior = horse_prior(centered, sire, bms, base)
+    glob = fit_level(centered, "horse_id", EST_AXES, prior, sigma2, prior_key="horse_id")
+    return centered, glob, base, sigma2
+
+
+def category_levels(df: pd.DataFrame, centered: pd.DataFrame, glob: pd.DataFrame, sigma2: float) -> dict[str, pd.DataFrame]:
+    """カテゴリごとの馬の9軸の効果量・高低・タイプ。"""
+    x_sd = df[AXES].std()
+    neutral = round(0.03 * centered.attrs["dev_sd"], 3)
+    out = {}
+    for cat in CATEGORIES:
+        scores = category_scores(centered, glob, cat, sigma2)
+        scores = to_effect(scores, x_sd, (scores["n_runs"] >= MIN_RUNS_BASE).to_numpy())
+        out[cat] = add_levels_and_type(scores, AXES, neutral)
+    return out
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     p = argparse.ArgumentParser()
@@ -186,13 +214,7 @@ def main() -> None:
     logger.info("entries: %d", len(df))
 
     col, scale, unit = TARGETS[args.target]
-    centered = center_within_horse(df, col, scale=scale)
-    sigma2 = float(centered["residual"].var())
-    base = pooled_slope(centered, EST_AXES, "horse_id")
-    sire = fit_hierarchy(centered, "sire_name", "sire_line_code", [])["global"]
-    bms = fit_hierarchy(centered, "broodmare_sire_name", "broodmare_sire_line_code", [])["global"]
-    prior = horse_prior(centered, sire, bms, base)
-    glob = fit_level(centered, "horse_id", EST_AXES, prior, sigma2, prior_key="horse_id")
+    centered, glob, base, sigma2 = fit_horses(df, args.target)
     reliability = run_split_reliability(centered, base, sigma2)
     logger.info("horse reliability: %s", reliability)
 
@@ -206,10 +228,7 @@ def main() -> None:
 
     neutral = round(0.03 * centered.attrs["dev_sd"], 3)
     categories, tables = {}, []
-    for cat in CATEGORIES:
-        scores = category_scores(centered, glob, cat, sigma2)
-        scores = to_effect(scores, x_sd, (scores["n_runs"] >= MIN_RUNS_BASE).to_numpy())
-        scores = add_levels_and_type(scores, AXES, neutral)
+    for cat, scores in category_levels(df, centered, glob, sigma2).items():
         categories[cat] = summarize_category(scores, wins, meta, cat, neutral)
         t = scores.assign(category=cat)
         t["type_cands"] = t["type_cands"].map(lambda v: ",".join(map(str, v)))

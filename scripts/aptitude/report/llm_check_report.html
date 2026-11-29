@@ -6,7 +6,7 @@
 /* Layout: 1カラム。上に結論の比較表、行を選ぶと対応表、下に1件ずつの明細 */
 :root {
   --bg: #f6f7f5; --panel: #ffffff; --ink: #1d2320; --ink-2: #5c6660; --line: #dde2de; --accent: #2f6b4f;
-  --ok: #0a7a2a; --ng: #c23b3b; --bar-bg: #e4e9e5; --old: #9aa59f; --new: #2f6b4f; --gem: #257de0;
+  --ok: #0a7a2a; --ng: #c23b3b; --bar-bg: #e4e9e5; --old: #9aa59f; --new: #2f6b4f; --gem: #257de0; --v2: #b7791f;
   --font-display: "Zen Kaku Gothic New", "Hiragino Sans", "Noto Sans JP", sans-serif;
   --font-body: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
@@ -14,12 +14,12 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #161a18; --panel: #1f2421; --ink: #e8ece9; --ink-2: #9aa59f; --line: #333b37; --accent: #7cc4a0;
-    --ok: #5fd07a; --ng: #f07b7b; --bar-bg: #2c3430; --old: #6c7671; --new: #7cc4a0; --gem: #338ced; color-scheme: dark;
+    --ok: #5fd07a; --ng: #f07b7b; --bar-bg: #2c3430; --old: #6c7671; --new: #7cc4a0; --gem: #338ced; --v2: #e3a948; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #161a18; --panel: #1f2421; --ink: #e8ece9; --ink-2: #9aa59f; --line: #333b37; --accent: #7cc4a0;
-  --ok: #5fd07a; --ng: #f07b7b; --bar-bg: #2c3430; --old: #6c7671; --new: #7cc4a0; --gem: #338ced; color-scheme: dark;
+  --ok: #5fd07a; --ng: #f07b7b; --bar-bg: #2c3430; --old: #6c7671; --new: #7cc4a0; --gem: #338ced; --v2: #e3a948; color-scheme: dark;
 }
 * { box-sizing: border-box; }
 body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.7;
@@ -72,7 +72,7 @@ tr.pick:hover td, tr.pick[aria-selected="true"] td { background: color-mix(in ok
   <header>
     <div class="eyebrow">ISSUE #474 / #475 · 整合性チェック</div>
     <h1>適性判定の照合</h1>
-    <p class="muted">2020年以降の G1 勝ち馬103頭と主要な父馬・母父馬145頭について、Claude が Web 検索して判定した結果を正解とし、このPRのロジック（旧・新）と Gemini の判定がどれだけ一致するかを比べました。</p>
+    <p class="muted">2020年以降の G1 勝ち馬103頭と主要な父馬・母父馬145頭について、Claude が Web 検索して判定した結果を正解とし、このPRのロジック（旧・ver2・新）と Gemini の判定がどれだけ一致するかを比べました。</p>
   </header>
 
   <section>
@@ -80,6 +80,7 @@ tr.pick:hover td, tr.pick[aria-selected="true"] td { background: color-mix(in ok
     <ul class="findings">
       <li><span><b>正解</b>: Claude（Sonnet）のサブエージェントが、馬名と父・母父だけを受け取り、Web 検索で評論や戦績を確かめて判定したもの。一部の回は検索の回数制限に当たり、知識だけで判定した件を含みます。</span></li>
       <li><span><b>旧ロジック</b>: 今のPRの分類（着順の物差し、主カテゴリの値）。距離は「向き」なので、距離帯の正解とは比べられず「—」です。</span></li>
+      <li><span><b>ver2</b>: 旧ロジックの改訂版（aptitude_v2.py）。① 馬ごとの成長曲線（4歳までの伸び・4歳以降の伸び/衰え）を推定し、出来から差し引いてから条件の6軸を推定。成長型は出来の最も高かった2走の年齢で判定。② 芝ダは、両方の馬場を3走以上していれば IDM の高い方、そうでなければ主に走った方（父馬・母父馬は産駒のピーク走のダート割合）。③ 距離帯は、IDM 上位2走の平均が最も高い帯（父馬・母父馬は産駒の得意帯の最頻値）。交差検証は不要（正解を見て学習していない）。</span></li>
       <li><span><b>新ロジック</b>: 1頭（父馬は産駒全体）の全出走から、条件ごとの出走・好走の偏り・脚質・競馬場ごとの実績・血統を特徴量にし、軸ごとに多項ロジスティック回帰で予測したもの。<b>正解率は入れ子の交差検証</b>（外側 5分割×3回。採点用のデータは学習にも特徴量の選択にも使わない）で測っています。</span></li>
       <li><span><b>Gemini</b>: 同じ対象を Gemini が（検索なしで）判定したもの。<b>もう1人の判定者が Claude とどれだけ一致するか</b>の目安で、データから作るロジックで超えるのが難しい水準と読めます。</span></li>
       <li><span><b>多数派</b>: いつも一番多い答えを返した場合の正解率です。棒グラフの縦線は目標の 0.8 です。</span></li>
@@ -92,7 +93,7 @@ tr.pick:hover td, tr.pick[aria-selected="true"] td { background: color-mix(in ok
 
   <section>
     <h2 id="sum-title">変数ごとの正解率</h2>
-    <div class="legend"><span><i style="background:var(--old)"></i>旧ロジック</span><span><i style="background:var(--new)"></i>新ロジック（交差検証）</span><span><i style="background:var(--gem)"></i>Gemini（もう1人の判定者）</span><span>縦線 = 0.8</span></div>
+    <div class="legend"><span><i style="background:var(--old)"></i>旧ロジック</span><span><i style="background:var(--v2)"></i>ver2</span><span><i style="background:var(--new)"></i>新ロジック（交差検証）</span><span><i style="background:var(--gem)"></i>Gemini（もう1人の判定者）</span><span>縦線 = 0.8</span></div>
     <div class="table-scroll short" id="summary"></div>
     <p class="note">行をクリックすると、下の対応表がその変数に切り替わります。κ は偶然の一致を除いた一致度です（0.2〜0.4 弱い、0.4〜0.6 中程度、0.6 以上かなり一致）。</p>
   </section>
@@ -100,7 +101,7 @@ tr.pick:hover td, tr.pick[aria-selected="true"] td { background: color-mix(in ok
   <section>
     <h2 id="conf-title">対応表</h2>
     <div class="seg" id="who-seg" role="group" aria-label="比べる相手"></div>
-    <p class="note">行が比べる相手（旧・新・Gemini）の答え、列が正解（Claude）です。太字が一致したマスです。</p>
+    <p class="note">行が比べる相手（旧・ver2・新・Gemini）の答え、列が正解（Claude）です。太字が一致したマスです。</p>
     <div class="table-scroll short" id="conf"></div>
   </section>
 
@@ -112,7 +113,7 @@ tr.pick:hover td, tr.pick[aria-selected="true"] td { background: color-mix(in ok
       <span class="count" id="count"></span>
     </div>
     <div class="table-scroll" id="details"></div>
-    <p class="note">各マスは上から「正解（Claude）」「新ロジック」「旧ロジック」「Gemini」。緑は正解と一致、赤は不一致です。</p>
+    <p class="note">各マスは上から「正解（Claude）」「新ロジック」「ver2」「旧ロジック」「Gemini」。緑は正解と一致、赤は不一致です。</p>
   </section>
 </div>
 
@@ -123,7 +124,7 @@ tr.pick:hover td, tr.pick[aria-selected="true"] td { background: color-mix(in ok
   const BANDS = { 0: "どちらでもない", 1: "1400m未満", 2: "1400〜1799m", 3: "1800〜2199m", 4: "2200m以上" };
   const TYPES = { 1: "高速馬場の瞬発力勝負", 2: "超スローの上がり勝負", 3: "高速持続", 4: "中盤が緩む流れ", 5: "速い馬場のハイペース消耗戦", 6: "タフな消耗戦", 7: "重い馬場の力比べ", 8: "ロングスパート戦", mid1: "境目", unclear: "はっきりしない" };
   const GROUPS = { horse: "G1馬", pedigree: "父馬・母父馬", all: "全体" };
-  const WHO = { new: "新ロジック", old: "旧ロジック", gemini: "Gemini" };
+  const WHO = { new: "新ロジック", v2: "ver2", old: "旧ロジック", gemini: "Gemini" };
   const KIND = { horse: "G1馬", sire: "父馬", broodmare_sire: "母父馬" };
   const state = { grp: "horse", axis: "x_growth", who: "new", q: "", mismatch: false };
   let D = null, AX = [];
@@ -149,10 +150,10 @@ tr.pick:hover td, tr.pick[aria-selected="true"] td { background: color-mix(in ok
   function renderSummary() {
     const S = D.summary[state.grp];
     $("sum-title").textContent = `変数ごとの正解率（${GROUPS[state.grp]}）`;
-    $("summary").innerHTML = `<table><thead><tr><th>変数</th><th>件数</th><th>多数派</th><th>旧ロジック</th><th>新ロジック（交差検証）</th><th>Gemini</th><th>κ（新）</th><th>κ（Gemini）</th></tr></thead><tbody>${
+    $("summary").innerHTML = `<table><thead><tr><th>変数</th><th>件数</th><th>多数派</th><th>旧ロジック</th><th>ver2</th><th>新ロジック（交差検証）</th><th>Gemini</th><th>κ（新）</th><th>κ（Gemini）</th></tr></thead><tbody>${
       [...AX, "race_type"].map((a) => { const e = S[a];
         return `<tr class="pick" data-axis="${a}" aria-selected="${state.axis === a}"><td><b>${axName(a)}</b></td><td class="n">${e.n}</td><td class="n">${pct(e.majority)}</td>
-          <td>${bar(e.old.accuracy, "var(--old)")}</td><td>${bar(e.new.accuracy, "var(--new)")}</td><td>${bar(e.gemini.accuracy, "var(--gem)")}</td>
+          <td>${bar(e.old.accuracy, "var(--old)")}</td><td>${bar(e.v2 ? e.v2.accuracy : null, "var(--v2)")}</td><td>${bar(e.new.accuracy, "var(--new)")}</td><td>${bar(e.gemini.accuracy, "var(--gem)")}</td>
           <td class="n">${e.new.kappa == null ? "—" : e.new.kappa.toFixed(2)}</td><td class="n">${e.gemini.kappa == null ? "—" : e.gemini.kappa.toFixed(2)}</td></tr>`; }).join("")
     }</tbody></table>`;
   }
@@ -175,8 +176,8 @@ tr.pick:hover td, tr.pick[aria-selected="true"] td { background: color-mix(in ok
     $("count").textContent = `${rows.length} 件`;
     const cols = [...AX, "race_type"];
     const cell = (r, c) => {
-      const t = r.claude[c], show = (who) => { const v = r[who][c]; if (v == null) return `<span>—</span>`; const ok = String(v) === String(t); return `<span class="${ok ? "ok" : "ng"}">${esc(lab(c, v))}</span>`; };
-      return `<td class="cell"><span class="c">${esc(lab(c, t))}</span>${show("new")}${show("old")}${show("gemini")}</td>`;
+      const t = r.claude[c], show = (who) => { const v = (r[who] || {})[c]; if (v == null) return `<span>—</span>`; const ok = String(v) === String(t); return `<span class="${ok ? "ok" : "ng"}">${esc(lab(c, v))}</span>`; };
+      return `<td class="cell"><span class="c">${esc(lab(c, t))}</span>${show("new")}${show("v2")}${show("old")}${show("gemini")}</td>`;
     };
     const hits = (r) => AX.filter((c) => r.new[c] != null && String(r.new[c]) === String(r.claude[c])).length;
     $("details").innerHTML = `<table><thead><tr><th class="first">名前</th><th>種別</th><th>新の一致</th>${cols.map((c) => `<th class="cell">${esc(axName(c))}</th>`).join("")}</tr></thead><tbody>${

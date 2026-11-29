@@ -5,6 +5,7 @@
   --gemini  llm_check.py run の出力先（参考。2つ目の判定者）
   --oof     aptitude_calibrated.py の採点用予測（*_oof.json。交差検証の外側での予測）
   --horse-json / --ped-json  PR のスコア（旧ロジック。horse_scores_pct.json / pedigree_scores_pct.json）
+  --v2-json  aptitude_v2.py の出力（既存ロジック ver2。省略可）
 出力: --out-json（レポートが読む check.json）
 """
 
@@ -48,7 +49,10 @@ def main() -> None:
     p = argparse.ArgumentParser()
     for a in ("--claude", "--gemini", "--oof", "--horse-json", "--ped-json", "--out-json"):
         p.add_argument(a, type=Path, required=True)
+    p.add_argument("--v2-json", type=Path)
     args = p.parse_args()
+    v2 = json.loads(args.v2_json.read_text()) if args.v2_json else None
+    whos = ("old", "v2", "new", "gemini") if v2 else ("old", "new", "gemini")
     C, G = load(args.claude), load(args.gemini)
     oof = {(r["kind"], r["name"]): r for r in json.loads(args.oof.read_text())}
     scores = (json.loads(args.horse_json.read_text()), json.loads(args.ped_json.read_text()))
@@ -59,6 +63,10 @@ def main() -> None:
         new = oof.get(key)
         gem = G.get(key, (None, None))[1]
         row = {"kind": t["kind"], "name": t["name"], "category": t["category"], "claude": {}, "old": {}, "new": {}, "gemini": {}}
+        if v2:
+            v = v2[t["kind"]].get(str(t["id"]), {}).get(t["category"])
+            row["v2"] = {a: (None if v is None else v["levels"][a]) for a in AXES}
+            row["v2"]["race_type"] = None if v is None else v["type_key"]
         for a in AXES:
             row["claude"][a] = lab.get(a)
             # 旧ロジックの距離は「向き」なので、距離帯の正解とは比べられない
@@ -79,7 +87,7 @@ def main() -> None:
             truth = [r["claude"][a] for r in rows]
             maj = pd.Series(truth).value_counts(normalize=True).iloc[0] if truth else None
             ent = {"n": len(rows), "majority": round(float(maj), 3) if maj is not None else None}
-            for who in ("old", "new", "gemini"):
+            for who in whos:
                 pairs = [(r[who][a], r["claude"][a]) for r in rows if r[who][a] is not None]
                 ent[who] = {
                     "n": len(pairs),
@@ -89,13 +97,14 @@ def main() -> None:
                 }
             res[a] = ent
         summary[grp] = res
-    args.out_json.write_text(json.dumps({"summary": summary, "details": details, "axes": AXES}, ensure_ascii=False, indent=1, default=str))
+    args.out_json.write_text(json.dumps({"summary": summary, "details": details, "axes": AXES, "whos": list(whos)}, ensure_ascii=False, indent=1, default=str))
     print("wrote", args.out_json, len(details))
     for grp in ("horse", "pedigree"):
         print("==", grp)
         for a in AXES + ["race_type"]:
             e = summary[grp][a]
-            print(f"  {a:11s} 多数派 {e['majority']}  旧 {e['old']['accuracy']}  新(CV) {e['new']['accuracy']}  Gemini {e['gemini']['accuracy']}")
+            v2s = f"  ver2 {e['v2']['accuracy']}" if v2 else ""
+            print(f"  {a:11s} 多数派 {e['majority']}  旧 {e['old']['accuracy']}{v2s}  新(CV) {e['new']['accuracy']}  Gemini {e['gemini']['accuracy']}")
 
 
 if __name__ == "__main__":
