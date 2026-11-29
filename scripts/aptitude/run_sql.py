@@ -5,6 +5,7 @@
 使い方:
     .venv/bin/python scripts/aptitude/run_sql.py --project-id <PROJECT_ID> course_master race_profile
     .venv/bin/python scripts/aptitude/run_sql.py --project-id <PROJECT_ID> --dry-run race_profile
+    .venv/bin/python scripts/aptitude/run_sql.py --project-id <PROJECT_ID> --end-date 2026-04-30 entry_residual
 """
 
 from __future__ import annotations
@@ -34,8 +35,8 @@ def load_course_master(client: bigquery.Client, project_id: str) -> int:
     return len(df)
 
 
-def run_sql(client: bigquery.Client, project_id: str, name: str, dry_run: bool) -> None:
-    sql = (SQL_DIR / f"{name}.sql").read_text().replace("{project_id}", project_id)
+def run_sql(client: bigquery.Client, project_id: str, name: str, dry_run: bool, end_date: str) -> None:
+    sql = (SQL_DIR / f"{name}.sql").read_text().replace("{project_id}", project_id).replace("{end_date}", end_date)
     dest = f"{project_id}.{DATASET}.{name}"
     config = bigquery.QueryJobConfig(
         destination=None if dry_run else dest,
@@ -56,6 +57,7 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--project-id", required=True)
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--end-date", default="2026-04-30", help="集計に使う最終日（entry_residual など）")
     p.add_argument("targets", nargs="+", help="course_master または sql/ 以下のファイル名（拡張子なし）")
     args = p.parse_args()
 
@@ -65,7 +67,7 @@ def main() -> None:
             if not args.dry_run:
                 logger.info("course_master: %d rows", load_course_master(client, args.project_id))
             continue
-        run_sql(client, args.project_id, name, args.dry_run)
+        run_sql(client, args.project_id, name, args.dry_run, args.end_date)
 
 
 if __name__ == "__main__":
