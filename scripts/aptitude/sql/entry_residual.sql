@@ -14,9 +14,10 @@
      x_growth   : 4歳以上=1 / 3歳以下=0           （+ = 古馬で伸びる）
      x_surface  : ダート=1 / 芝=0                  （+ = ダート向き）
      x_distance : 距離 / 400m                      （+ = 長い距離向き）
-     x_agari    : agari_z                          （+ = 上がりのかかる展開向き）
-     x_pace     : pace_z                           （+ = ハイペース向き）
-     x_slope    : ゴール前の坂の高さ / 2m           （+ = 急坂向き）
+     x_agari    : agari_z（芝ダ×距離で標準化）      （+ = 上がりのかかるレース向き）
+     x_lap      : lap_z（ラップの形）               （+ = 前傾＝ハイペース・消耗戦向き / − = 後傾＝スロー・上がり勝負向き）
+     x_time     : time_z（全体時計）                （+ = 時計のかかるレース向き）
+     x_slope    : 急坂=1 / ゆるい坂=0.3 / 平坦=0     （+ = 急坂向き。中山・阪神・中京が急坂、東京・福島はゆるい坂）
      x_left     : 左回り=1 / 右回り=0               （+ = 左回り向き）
      x_straight : 最後の直線の長さ / 100m           （+ = 直線の長いコース向き）
    補正用（適性の軸ではない。推定に入れるだけで、表示・クラスタリングには使わない）
@@ -47,7 +48,7 @@ with rr as (
     1 / nullif(hr.base_place_odds, 0) as inv_odds,
     count(*) over (partition by p.race_id) as n_runners,
     avg(hr.pre_idm) over (partition by p.race_id) as field_pre_idm,
-    p.agari_z, p.pace_z, p.goal_slope_height_m, p.direction, p.straight_length_m
+    p.agari_z, p.lap_z, p.time_z, p.goal_slope_class, p.direction, p.straight_length_m
   from `{project_id}`.aptitude.race_profile p
   join rr using (race_id)
   left join hr using (race_id, horse_id)
@@ -70,8 +71,9 @@ select
   if(course_type = 'dirt', 1.0, 0.0) as x_surface,
   distance / 400 as x_distance,
   agari_z as x_agari,
-  pace_z as x_pace,
-  goal_slope_height_m / 2 as x_slope,
+  lap_z as x_lap,
+  time_z as x_time,
+  case goal_slope_class when 'steep' then 1.0 when 'gentle' then 0.3 when 'flat' then 0.0 end as x_slope,
   case direction when 'left' then 1.0 when 'right' then 0.0 end as x_left,
   straight_length_m / 100 as x_straight,
   field_pre_idm / 10 as x_level

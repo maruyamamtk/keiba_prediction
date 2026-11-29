@@ -18,9 +18,9 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-AXES = ["x_growth", "x_surface", "x_distance", "x_agari", "x_pace", "x_slope", "x_left", "x_straight"]
+AXES = ["x_growth", "x_surface", "x_distance", "x_agari", "x_lap", "x_time", "x_slope", "x_left", "x_straight"]
 # カテゴリ内で推定する軸（成長型・芝ダ・距離はカテゴリ共通で推定する）
-CONDITION_AXES = ["x_agari", "x_pace", "x_slope", "x_left", "x_straight"]
+CONDITION_AXES = ["x_agari", "x_lap", "x_time", "x_slope", "x_left", "x_straight"]
 # 補正用の変数（推定には入れるが、適性の軸としては表示・クラスタリングしない）。
 # x_level = 出走馬の発走前 IDM の平均。クラスが上がるほどペースが速く上がりも速くなるので、
 # これを入れないと「クラスを上がって強くなった馬」が「ハイペース・上がり速い向き」に見えてしまう
@@ -32,8 +32,9 @@ AXIS_LABELS = {
     "x_growth": ("早熟", "古馬で伸びる"),
     "x_surface": ("芝向き", "ダート向き"),
     "x_distance": ("短い距離向き", "長い距離向き"),
-    "x_agari": ("上がりの速い展開向き", "上がりのかかる展開向き"),
-    "x_pace": ("スロー向き", "ハイペース向き"),
+    "x_agari": ("上がりの速いレース向き", "上がりのかかるレース向き"),
+    "x_lap": ("後傾ラップ（スロー・上がり勝負）向き", "前傾ラップ（ハイペース・消耗戦）向き"),
+    "x_time": ("時計の速いレース向き", "時計のかかるレース向き"),
     "x_slope": ("平坦向き", "急坂向き"),
     "x_left": ("右回り向き", "左回り向き"),
     "x_straight": ("小回り向き", "直線の長いコース向き"),
@@ -43,9 +44,10 @@ AXIS_UNITS = {
     "x_growth": "4歳以上 vs 3歳以下",
     "x_surface": "ダート vs 芝",
     "x_distance": "距離 +400m あたり",
-    "x_agari": "上がりのかかり度 +1σ あたり",
-    "x_pace": "ペース +1σ あたり",
-    "x_slope": "ゴール前の坂 +2m あたり",
+    "x_agari": "上がり（芝ダ×距離の中で）+1σ あたり",
+    "x_lap": "ラップの形（前傾側へ）+1σ あたり",
+    "x_time": "勝ち時計（同じコースの中で）+1σ あたり",
+    "x_slope": "急坂 vs 平坦",
     "x_left": "左回り vs 右回り",
     "x_straight": "直線 +100m あたり",
 }

@@ -6,8 +6,10 @@
    - inner_outer: BAA から抽出（aptitude.race_inner_outer）。欠損は 競馬場×芝ダ×距離 の最頻値で補完
    - pace_z : 同じ「競馬場×芝ダ×距離×馬場状態グループ」の中で標準化（件数不足なら馬場状態を外す）
               (+) = ハイペース（先頭の前半3Fが速い）
-   - agari_z: 同じ「競馬場×芝ダ×距離」の中で標準化。馬場状態では分けない（道悪で上がりがかかったことを残すため）
-              (+) = 上がりがかかった（上位3頭の後半3Fが遅い）
+   - agari_z: 上位3頭の上がり3Fを「芝ダ×距離」の中で標準化（競馬場をまたぐ）。(+) = 上がりがかかった
+   - lap_z  : ラップの形（勝ち馬の上がり3Fの1Fあたり − それより前の1Fあたり）を「競馬場×芝ダ×距離」で標準化
+              (+) = 前傾（ハイペース・消耗戦） / (−) = 後傾（スロー・上がり勝負）
+   - time_z : 勝ち時計を「競馬場×芝ダ×距離」で標準化（馬場状態では分けない）。(+) = 時計がかかった
    ⚠ pace_z / agari_z はレース後に確定する値。過去走の集計にだけ使うこと（当該レースの特徴量には使わない）
    ⚠ 標準化の平均・標準偏差は全期間で計算している（分析用）。TE で使う段階で as-of にするか判断する
 */
@@ -38,7 +40,10 @@ with ri as (
     any_value(race_pace) as race_pace,
     any_value(race_pace_index) as race_pace_index,
     min(if(front_3f_time > 20, front_3f_time, null)) as leader_front_3f,
-    avg(if(finish_position between 1 and 3 and last_3f_time > 20, last_3f_time, null)) as top3_last_3f
+    avg(if(finish_position between 1 and 3 and last_3f_time > 20, last_3f_time, null)) as top3_last_3f,
+    -- 勝ち時計（finish_time は「分秒」を詰めた形式: 156.2 = 1分56秒2）と勝ち馬の上がり3F
+    min(if(finish_position = 1 and finish_time > 0, finish_time - 40 * floor(finish_time / 100), null)) as win_time,
+    min(if(finish_position = 1 and last_3f_time > 20, last_3f_time, null)) as winner_last_3f
   from `{project_id}`.raw.race_results
   group by race_id
 )
@@ -66,7 +71,10 @@ with ri as (
       when ri.course_type = 'dirt' and ri.distance < 1400 then 'dirt_sprint'
       else 'dirt_middle_long'
     end as category,
-    rr.race_pace, rr.race_pace_index, rr.leader_front_3f, rr.top3_last_3f
+    rr.race_pace, rr.race_pace_index, rr.leader_front_3f, rr.top3_last_3f, rr.win_time, rr.winner_last_3f,
+    -- ラップの形: 勝ち馬の「上がり3Fの1Fあたり」−「それより前の1Fあたり」（秒/F）。+ = 後半が遅い（前傾）
+    safe_divide(rr.winner_last_3f, 3)
+      - safe_divide(rr.win_time - rr.winner_last_3f, (ri.distance - 600) / 200) as lap_balance
   from ri
   left join io_mode m using (venue_code, course_type, distance)
   left join rr using (race_id)
@@ -82,17 +90,24 @@ with ri as (
 )
 select
   *,
-  -- ペース: 競馬場×芝ダ×距離×馬場状態の中で標準化。その条件のレースが30未満なら馬場状態を外した基準で標準化する
+  -- ペース（参考・旧定義）: 先頭馬の前半3F。競馬場×芝ダ×距離×馬場状態で標準化（件数不足なら馬場状態を外す）
   case
     when count(leader_front_3f) over w >= 30
       then -safe_divide(leader_front_3f - avg(leader_front_3f) over w, stddev(leader_front_3f) over w)
     when count(leader_front_3f) over w_course >= 30
       then -safe_divide(leader_front_3f - avg(leader_front_3f) over w_course, stddev(leader_front_3f) over w_course)
   end as pace_z,
-  -- 上がり: 競馬場×芝ダ×距離の中で標準化（馬場状態では分けない）。道悪で上がりがかかったレースを「かかった」と数えるため
-  if(count(top3_last_3f) over w_course >= 30,
-     safe_divide(top3_last_3f - avg(top3_last_3f) over w_course, stddev(top3_last_3f) over w_course), null) as agari_z
+  -- 上がり: 上位3頭の上がり3Fを、芝ダ×距離だけで標準化（競馬場をまたいで比べる。中山の遅い上がりも「かかった」と数える）
+  if(count(top3_last_3f) over w_surface >= 30,
+     safe_divide(top3_last_3f - avg(top3_last_3f) over w_surface, stddev(top3_last_3f) over w_surface), null) as agari_z,
+  -- ラップの形: 競馬場×芝ダ×距離で標準化（コースごとに典型的な形が違うため）。+ = 前傾（ハイペース・消耗戦）
+  if(count(lap_balance) over w_course >= 30,
+     safe_divide(lap_balance - avg(lap_balance) over w_course, stddev(lap_balance) over w_course), null) as lap_z,
+  -- 全体時計: 勝ち時計を競馬場×芝ダ×距離で標準化（馬場状態では分けない。道悪は「時計がかかった」）。+ = 時計がかかった
+  if(count(win_time) over w_course >= 30,
+     safe_divide(win_time - avg(win_time) over w_course, stddev(win_time) over w_course), null) as time_z
 from joined
 window
   w as (partition by venue_code, course_type, distance, track_cond_group),
-  w_course as (partition by venue_code, course_type, distance)
+  w_course as (partition by venue_code, course_type, distance),
+  w_surface as (partition by course_type, distance)
