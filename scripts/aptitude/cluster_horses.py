@@ -34,6 +34,7 @@ from aptitude_model import (  # noqa: E402
     CONDITION_AXES,
     EST_AXES,
     EST_CONDITION_AXES,
+    TARGETS,
     center_within_horse,
     fit_hierarchy,
     fit_level,
@@ -205,6 +206,7 @@ def main() -> None:
     p.add_argument("--end-date", default="2026-11-29")
     p.add_argument("--cache", type=Path)
     p.add_argument("--out-json", type=Path, required=True)
+    p.add_argument("--target", choices=list(TARGETS), default="idm", help="出来の物差し（idm: レース後 IDM / pct: 着順パーセンタイル）")
     args = p.parse_args()
 
     from google.cloud import bigquery
@@ -220,7 +222,8 @@ def main() -> None:
             df.to_parquet(args.cache)
     logger.info("entries: %d", len(df))
 
-    centered = center_within_horse(df, "perf_idm")
+    col, scale, unit = TARGETS[args.target]
+    centered = center_within_horse(df, col, scale=scale)
     sigma2 = float(centered["residual"].var())
     base = pooled_slope(centered, EST_AXES, "horse_id")
     sire = fit_hierarchy(centered, "sire_name", "sire_line_code", [])["global"]
@@ -249,6 +252,9 @@ def main() -> None:
     out = {
         "since": GRADED_SINCE,
         "end_date": args.end_date,
+        "target": args.target,
+        "unit": unit,
+        "neutral": round(0.03 * centered.attrs["dev_sd"], 3),
         "min_runs_fit": MIN_RUNS_FIT,
         "reliability": reliability,
         "weights": {a: round(float(v), 3) for a, v in zip(CLUSTER_AXES, weight)},

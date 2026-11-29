@@ -214,16 +214,34 @@ def split_half_reliability(df: pd.DataFrame, entity_col: str, axes: list[str], m
     return pd.Series({a: fits[0].loc[common, a].corr(fits[1].loc[common, a]) for a in axes}, name=f"n={len(common)}")
 
 
-def center_within_horse(df: pd.DataFrame, target_col: str, axes: list[str] = EST_AXES) -> pd.DataFrame:
-    """出来（target_col）と説明変数を馬ごとに中心化し、"residual" 列に入れて返す。
+TARGETS = {
+    # 物差し: (列, 倍率, 表示単位)
+    "idm": ("perf_idm", 1.0, "IDM"),
+    "pct": ("perf_pct", 100.0, "着順pt"),
+}
+CLIP_SD = 2.5  # 同じ馬の平均からのずれを、全体のずれの標準偏差のこの倍数で切り詰める
+
+
+def center_within_horse(
+    df: pd.DataFrame, target_col: str, axes: list[str] = EST_AXES, scale: float = 1.0, clip_sd: float | None = CLIP_SD
+) -> pd.DataFrame:
+    """出来（target_col × scale）と説明変数を馬ごとに中心化し、"residual" 列に入れて返す。
 
     同じ馬の中での比較になるので、馬の能力差は消え、「その馬が条件Aで走るとBよりどれだけ良いか」だけが残る。
     1走しかない馬は全部 0 になり、推定に寄与しない。
     父馬・母父馬の傾きは、この値を産駒全体で集計したもの（= 産駒の条件による変化の平均）になる。
+
+    clip_sd: 馬の平均からのずれを ±clip_sd × (全体のずれの標準偏差) で切り詰める。
+    故障・出遅れ・初出走などの1走の大敗（IDM で平均より 60 低い、など）が、その馬の軸の値を大きくゆがめるのを防ぐ。
     """
     out = df[df[target_col].notna()].copy()
     out[axes] = out[axes].fillna(0.0)
-    cols = axes + [target_col]
+    out["_target"] = out[target_col] * scale
+    cols = axes + ["_target"]
     out[cols] = out[cols] - out.groupby("horse_id")[cols].transform("mean")
-    out["residual"] = out[target_col]
+    if clip_sd is not None:
+        lim = clip_sd * float(out["_target"].std())
+        out["_target"] = out["_target"].clip(-lim, lim)
+    out["residual"] = out["_target"]
+    out.attrs["dev_sd"] = float(out["residual"].std())
     return out

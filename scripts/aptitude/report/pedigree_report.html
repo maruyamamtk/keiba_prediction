@@ -124,6 +124,7 @@ td.def { white-space: normal; min-width: 14em; }
       <li><span><b>馬は、まずコース×距離帯（芝 短・マイル・中・長、ダ 短・中長）に分け、その中でクラスタリングしています。</b>入力は成長型と5つの条件軸（上がり・ペース・坂・回り・直線長）です。芝ダ・距離はカテゴリ分けに使った軸なので入れず、表に参考として載せています。上がり・ペースなどの条件軸は、そのカテゴリの出走だけで推定し直しています。</span></li>
       <li><span><b>上がり・ペースの測り方を3点直しました（2026-11-29）。</b>①上がりのかかり度を馬場状態で分けずに標準化し、道悪で上がりがかかったレースを「かかった」と数える（以前は道悪の多くが欠損で0扱い）。②レースのレベル（出走馬の発走前 IDM の平均）で補正し、クラスを上がって強くなったことを「ハイペース・上がり速い向き」と取り違えないようにする。③クラスタの分散を共通にし、外れ値が平均と逆向きのクラスタに入らないようにする（以前は学習した馬の27〜48%が最も近い中心ではないクラスタに入っていた）。</span></li>
       <li><span><b>補正の結果、馬のクラスタはどのカテゴリでも主に成長型（早熟・平均・晩成）で分かれるようになりました。</b>レースのレベルで補正すると、条件軸の信頼性は 0.06〜0.14 に下がります。以前「東京型・中山型」に見えた差の一部は、クラスの上昇によるものでした。条件軸の値（例: メイショウタバルの「上がりかかる 2.2・急坂 3.1」）は、表と分布図で見られます。</span></li>
+      <li><span><b>出来の物差しは「レース後 IDM」と「着順」を切り替えられます（上の「IDM / 着順」）。</b>着順は着順パーセンタイル（1着=100、最下位=0）で、どちらもレースのレベルで補正しています。IDM は相手の強さに左右されにくく、着順は「勝ち負け」に近い見方です。どちらも、同じ馬の平均から大きく外れた走（故障・出遅れ・初出走などの大敗）は、ずれの大きさを標準偏差の2.5倍で切り詰めています。</span></li>
       <li><span><b>父馬・母父馬も同じ方法で、カテゴリの中では成長型と5つの条件軸だけでクラスタリングしています。</b>血統ではペースと上がりの信頼性が比較的高く（父馬 0.48・0.43）、主にこの2軸と成長型で分かれます。</span></li>
     </ul>
   </section>
@@ -140,6 +141,7 @@ td.def { white-space: normal; min-width: 14em; }
 
   <div class="controls" role="group" aria-label="表示の切り替え">
     <div class="seg tabs" id="tab-seg" role="group" aria-label="表示"></div>
+    <div class="seg" id="measure-seg" role="group" aria-label="出来の物差し" title="出来をどの数字で測るか"></div>
     <div class="seg" id="entity-seg" role="group" aria-label="対象" hidden></div>
     <div class="seg" id="cat-seg" role="group" aria-label="カテゴリ" hidden></div>
   </div>
@@ -156,7 +158,7 @@ td.def { white-space: normal; min-width: 14em; }
     <section>
       <h2>クラスタリングに使った変数</h2>
       <div class="table-scroll short" id="h-vars"></div>
-      <p class="note">値はどれも「同じカテゴリの平均的な馬と比べた IDM の差」です。「典型的な幅」は値1つ分の条件の違いで、例えば直線長が +1.0 なら、最後の直線が表の長さだけ長いコースで IDM が 1.0 高くなる、という意味です。重みはクラスタリングで各変数に掛けた値（信頼性の平方根）です。</p>
+      <p class="note">値はどれも「同じカテゴリの平均的な馬と比べた<span class="u">IDM</span>の差」です。「典型的な幅」は値1つ分の条件の違いで、例えば直線長が +1.0 なら、最後の直線が表の長さだけ長いコースで IDM が 1.0 高くなる、という意味です。重みはクラスタリングで各変数に掛けた値（信頼性の平方根）です。</p>
     </section>
 
     <section>
@@ -174,7 +176,7 @@ td.def { white-space: normal; min-width: 14em; }
         <span class="count" id="h-count"></span>
       </div>
       <div class="table-scroll" id="h-table"></div>
-      <p class="note">このカテゴリの重賞を2020年以降に勝った馬です（複数のカテゴリで勝った馬は、それぞれに出ます）。並びはクラスタ順、同じクラスタの中は G1 勝ちが多い順です。軸の値は、向きを言葉で示しています（例: 「左回り 1.4」= 左回りの方が IDM が 1.4 高い）。差が 0.3 未満のものは「—」です。灰色の見出しの2列（芝ダ・距離）はクラスタリングに使っていない参考値です。「出走」はこのカテゴリでの出走数です。</p>
+      <p class="note">このカテゴリの重賞を2020年以降に勝った馬です（複数のカテゴリで勝った馬は、それぞれに出ます）。並びはクラスタ順、同じクラスタの中は G1 勝ちが多い順です。軸の値は、向きを言葉で示しています（例: 「左回り 1.4」= 左回りの方が IDM が 1.4 高い）。差が <span class="neutral-v">0.3</span> 未満のもの（同じ馬の中での出来のばらつきの3%未満）は「—」です。灰色の見出しの2列（芝ダ・距離）はクラスタリングに使っていない参考値です。「出走」はこのカテゴリでの出走数です。</p>
     </section>
 
     <section>
@@ -203,7 +205,7 @@ td.def { white-space: normal; min-width: 14em; }
     <section>
       <h2>クラスタリングに使った変数</h2>
       <div class="table-scroll short" id="p-vars"></div>
-      <p class="note">値はどれも「平均的な父馬（母父馬）と比べた、産駒の IDM の差」です。「典型的な幅」は値1つ分の条件の違いです。重みはクラスタリングで各変数に掛けた値（信頼性の平方根）です。</p>
+      <p class="note">値はどれも「平均的な父馬（母父馬）と比べた、産駒の<span class="u">IDM</span>の差」です。「典型的な幅」は値1つ分の条件の違いです。重みはクラスタリングで各変数に掛けた値（信頼性の平方根）です。</p>
     </section>
     <section>
       <h2>変数ごとのクラスタ別の分布</h2>
@@ -249,9 +251,12 @@ td.def { white-space: normal; min-width: 14em; }
   const ENT = { sire: "父馬", broodmare_sire: "母父馬" };
   const CAT_ORDER = ["global", "turf_sprint", "turf_mile", "turf_intermediate", "turf_long", "dirt_sprint", "dirt_middle_long"];
   const CAT_SHORT = { global: "共通", turf_sprint: "芝 短", turf_mile: "芝 マイル", turf_intermediate: "芝 中", turf_long: "芝 長", dirt_sprint: "ダ 短", dirt_middle_long: "ダ 中長" };
-  const NEUTRAL = 0.3;
+  const MEASURES = { idm: "IDM", pct: "着順" };
+  const UNIT_WORD = { idm: "IDM", pct: "着順ポイント" };
+  let DATA = {};
+  let NEUTRAL = 0.3, SCALE = 3;  // 「—」の閾値と、色・棒の最大に使う値（物差しごとに切り替える）
   const HORSE_CATS = ["turf_sprint", "turf_mile", "turf_intermediate", "turf_long", "dirt_sprint", "dirt_middle_long"];
-  const state = { tab: "horse", entity: "sire", cat: "global", hcat: "turf_intermediate", hcl: "all", q: "", g1: false };
+  const state = { measure: "idm", tab: "horse", entity: "sire", cat: "global", hcat: "turf_intermediate", hcl: "all", q: "", g1: false };
   let P = null, H = null;
 
   const $ = (id) => document.getElementById(id);
@@ -274,7 +279,7 @@ td.def { white-space: normal; min-width: 14em; }
   }
   function sideBg(v) {
     if (Math.abs(v) < NEUTRAL) return "transparent";
-    const t = Math.min(1, Math.abs(v) / 3);
+    const t = Math.min(1, Math.abs(v) / SCALE);
     return `color-mix(in oklab, ${v > 0 ? "var(--right)" : "var(--left)"} ${Math.round(12 + t * 50)}%, var(--panel))`;
   }
   const axHead = (a, ref) => `<th class="ax"${ref ? ' style="opacity:.6" title="クラスタリングに使っていない参考値"' : ""}>${SIDES[a][0]}<br>⇄ ${SIDES[a][1]}${ref ? "<br>（参考）" : ""}</th>`;
@@ -282,7 +287,7 @@ td.def { white-space: normal; min-width: 14em; }
 
   function profileBars(center, rel, axes = AXES) {
     return `<div class="bars">${axes.map((a) => {
-      const v = center[a], w = Math.min(50, Math.abs(v) / 3 * 50), left = v >= 0 ? 50 : 50 - w;
+      const v = center[a], w = Math.min(50, Math.abs(v) / SCALE * 50), left = v >= 0 ? 50 : 50 - w;
       const low = rel && (rel[a] ?? 0) < 0.2 ? " low" : "";
       const onL = v <= -NEUTRAL ? " on" : "", onR = v >= NEUTRAL ? " on" : "";
       return `<span class="l${onL}${low}">${SIDES[a][0]}</span>
@@ -505,10 +510,24 @@ td.def { white-space: normal; min-width: 14em; }
   }
 
   const get = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.json(); });
-  Promise.all([get("horse_clusters.json"), get("pedigree_clusters.json")]).then(([h, p]) => {
-    H = h; P = p;
-    $("facts").innerHTML = `<span>集計期間 <span class="num">${P.data_range[0]} 〜 ${H.end_date}</span>（父馬・母父馬タブは 〜${P.data_range[1]}）</span><span>重賞勝ち馬 <span class="num">${H.n_graded_horses}</span> 頭（${H.since.slice(0, 4)}年以降・平地 G1〜G3）</span><span>障害と新潟直線1000mを除く</span>`;
+
+  function applyMeasure() {
+    H = DATA[state.measure].H; P = DATA[state.measure].P;
+    NEUTRAL = H.neutral ?? 0.3; SCALE = NEUTRAL * 10;
+    document.querySelectorAll(".u").forEach((el) => { el.textContent = UNIT_WORD[state.measure]; });
+    document.querySelectorAll(".neutral-v").forEach((el) => { el.textContent = NEUTRAL.toFixed(2); });
+    $("facts").innerHTML = `<span>物差し <b>${MEASURES[state.measure]}</b>（単位: ${UNIT_WORD[state.measure]}）</span><span>集計期間 <span class="num">${P.data_range[0]} 〜 ${H.end_date}</span>（父馬・母父馬タブは 〜${P.data_range[1]}）</span><span>重賞勝ち馬 <span class="num">${H.n_graded_horses}</span> 頭（${H.since.slice(0, 4)}年以降・平地 G1〜G3）</span><span>障害と新潟直線1000mを除く</span>`;
+  }
+
+  Promise.all(["idm", "pct"].flatMap((m) => [get(`horse_clusters_${m}.json`), get(`pedigree_clusters_${m}.json`)])).then(([hi, pi, hp, pp]) => {
+    DATA = { idm: { H: hi, P: pi }, pct: { H: hp, P: pp } };
+    applyMeasure();
     buildSeg($("tab-seg"), [["horse", "重賞勝ち馬"], ["ped", "父馬・母父馬"]], "tab", showTab);
+    buildSeg($("measure-seg"), Object.entries(MEASURES), "measure", () => {
+      applyMeasure();
+      $("h-rel").innerHTML = relTable([["馬（全出走）", H.reliability]]);
+      renderHorse(); showTab();
+    });
     buildSeg($("entity-seg"), Object.entries(ENT), "entity", renderPed);
     buildSeg($("cat-seg"), CAT_ORDER.map((c) => [c, CAT_SHORT[c]]), "cat", renderPed);
     initHorse(); showTab();
