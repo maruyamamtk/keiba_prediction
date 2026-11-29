@@ -54,7 +54,9 @@ CATEGORY_LABELS = {
     "dirt_sprint": "ダート 短距離（<1400m）",
     "dirt_middle_long": "ダート 中長距離（≥1400m）",
 }
-MIN_RUNS = {"global": 300}  # それ以外のカテゴリは DEFAULT_MIN_RUNS
+# クラスタリングの学習に使う個体: そのカテゴリで産駒が DEFAULT_MIN_RUNS 走以上
+# （馬単位は「そのカテゴリで8走以上」。父馬・母父馬は産駒全体の出走なので多めにする）
+MIN_RUNS: dict[str, int] = {}
 DEFAULT_MIN_RUNS = 100
 K_RANGE = range(3, 7)
 LABEL_THRESHOLD = 0.35  # クラスタ名に使う軸の最小値（クラスタリング空間での標準偏差の単位）
@@ -278,7 +280,9 @@ def run(df: pd.DataFrame, target: str = "idm") -> tuple[pd.DataFrame, dict]:
         for cat in CATEGORIES:
             rel[cat] = split_half_reliability(centered[centered["category"] == cat], name_col, CONDITION_AXES, 400).round(2).to_dict()
         ent_report = {"reliability": rel, "tau": {}, "categories": {}}
-        for cat in ["global"] + CATEGORIES:
+        # 馬単位と同じく、コース×距離帯（6カテゴリ）に分けてからその中でクラスタリングする。
+        # カテゴリ共通（global）の推定は、カテゴリ別推定の事前分布としてだけ使う
+        for cat in CATEGORIES:
             fit_mask = res[cat]["n_runs"] >= MIN_RUNS.get(cat, DEFAULT_MIN_RUNS)
             scores = to_effect(res[cat], x_sd, fit_mask)
             ent_report["tau"][cat] = {a: round(float(np.sqrt(v)) * 2 * float(x_sd[a]), 2) for a, v in res[cat].attrs["tau2"].items() if a in AXES}

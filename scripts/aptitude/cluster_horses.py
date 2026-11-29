@@ -49,7 +49,6 @@ SIRE_WEIGHT = 2 / 3  # 父馬 : 母父馬 = 2 : 1
 MIN_RUNS_FIT = 8  # カテゴリ内の出走数
 MIN_RUNS_RELIABILITY = 30
 GRADED_SINCE = "2020-01-01"
-HORSE_MIN_SXX = 1.0
 MIN_ARI = 0.7  # 安定性がこれ以上の K の中で BIC 最小を選ぶ（なければ BIC 最小）
 # カテゴリ内のクラスタリングに使う軸。芝ダ・距離はカテゴリ分けそのものに使った軸なので入れない。
 # 入れると、芝の一流馬（ダートを走らず血統の値のまま）と、ダートを試して失敗した馬の差が「芝ダ」に出て、
@@ -99,7 +98,7 @@ def run_split_reliability(centered: pd.DataFrame, base: np.ndarray, sigma2: floa
     d["half"] = d.groupby("horse_id").cumcount() % 2
     fits = []
     for h in (0, 1):
-        f = fit_level(d[d["half"] == h], "horse_id", EST_AXES, base, sigma2, min_sxx=HORSE_MIN_SXX).set_index("horse_id")
+        f = fit_level(d[d["half"] == h], "horse_id", EST_AXES, base, sigma2).set_index("horse_id")
         fits.append(f[f["n_runs"] >= MIN_RUNS_RELIABILITY // 2])
     common = fits[0].index.intersection(fits[1].index)
     logger.info("reliability horses: %d", len(common))
@@ -109,7 +108,7 @@ def run_split_reliability(centered: pd.DataFrame, base: np.ndarray, sigma2: floa
 def category_scores(centered: pd.DataFrame, glob: pd.DataFrame, cat: str, sigma2: float) -> pd.DataFrame:
     """カテゴリ内の馬の8軸。条件軸はカテゴリ内の出走で推定し直し（馬全体の値に縮約）、残りは馬全体の値。"""
     sub = centered[centered["category"] == cat]
-    lv = fit_level(sub, "horse_id", EST_CONDITION_AXES, glob, sigma2, prior_key="horse_id", min_sxx=HORSE_MIN_SXX)
+    lv = fit_level(sub, "horse_id", EST_CONDITION_AXES, glob, sigma2, prior_key="horse_id")
     fixed = [a for a in AXES if a not in CONDITION_AXES]
     return lv[["horse_id", "n_runs"] + CONDITION_AXES].merge(glob[["horse_id"] + fixed], on="horse_id", how="left")
 
@@ -229,7 +228,7 @@ def main() -> None:
     sire = fit_hierarchy(centered, "sire_name", "sire_line_code", [])["global"]
     bms = fit_hierarchy(centered, "broodmare_sire_name", "broodmare_sire_line_code", [])["global"]
     prior = horse_prior(centered, sire, bms, base)
-    glob = fit_level(centered, "horse_id", EST_AXES, prior, sigma2, prior_key="horse_id", min_sxx=HORSE_MIN_SXX)
+    glob = fit_level(centered, "horse_id", EST_AXES, prior, sigma2, prior_key="horse_id")
     reliability = run_split_reliability(centered, base, sigma2)
     logger.info("horse reliability: %s", reliability)
     weight = np.sqrt(np.clip([reliability[a] for a in CLUSTER_AXES], 0.05, 1.0))

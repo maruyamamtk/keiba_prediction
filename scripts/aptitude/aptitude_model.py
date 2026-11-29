@@ -25,6 +25,8 @@ CONDITION_AXES = ["x_agari", "x_lap", "x_time", "x_slope", "x_left", "x_straight
 # x_level = 出走馬の発走前 IDM の平均。クラスが上がるほどペースが速く上がりも速くなるので、
 # これを入れないと「クラスを上がって強くなった馬」が「ハイペース・上がり速い向き」に見えてしまう
 CONTROL_AXES = ["x_level"]
+# τ² の推定に使うグループの最低情報量。父馬・母父馬・馬で同じ値を使う（以前は父馬 20 / 馬 1 で分けていた）
+MIN_SXX = 1.0
 EST_AXES = AXES + CONTROL_AXES
 EST_CONDITION_AXES = CONDITION_AXES + CONTROL_AXES
 
@@ -85,7 +87,7 @@ def group_stats(df: pd.DataFrame, group_col: str, axes: list[str]) -> GroupStats
     return GroupStats(keys=pd.Index(keys), n=n, sxx=sxx, sxr=sxr, n_offspring=n_off)
 
 
-def estimate_tau2(stats: GroupStats, beta0: np.ndarray, sigma2: float, min_sxx: float = 20.0) -> np.ndarray:
+def estimate_tau2(stats: GroupStats, beta0: np.ndarray, sigma2: float, min_sxx: float = MIN_SXX) -> np.ndarray:
     """軸ごとの真の傾きのグループ間分散 τ² をモーメント法で推定する。
 
     1軸ずつの生の傾き b = Sxr/Sxx の分散から、標本誤差 σ²/Sxx の平均を引く。
@@ -124,12 +126,12 @@ def fit_level(
     prior: pd.DataFrame | np.ndarray,
     sigma2: float,
     prior_key: str | None = None,
-    min_sxx: float = 20.0,
+    min_sxx: float = MIN_SXX,
 ) -> pd.DataFrame:
     """1階層ぶんの推定。
 
-    min_sxx: τ² の推定に使うグループの最低情報量（その軸の中心化平方和）。父馬は 20、馬は 1 頭あたりの
-    情報が少ないので小さくする（大きいままだと、芝とダートを両方何十走もした馬しか残らず τ²≈0 になる）。
+    min_sxx: τ² の推定に使うグループの最低情報量（その軸の中心化平方和）。大きくしすぎると、
+    芝とダートを両方何十走もした馬しか残らず τ²≈0 になる（馬単位で起きた）。全階層で MIN_SXX を使う。
 
     prior: 全体の傾き（1次元配列）か、prior_key 列をキーにした事前分布の DataFrame。
     prior_key が group_col と違う場合（例: 父馬 → 系統）、対応はデータから取る。

@@ -57,7 +57,7 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--project-id", required=True)
     p.add_argument("--dry-run", action="store_true")
-    p.add_argument("--end-date", default="2026-04-30", help="集計に使う最終日（entry_residual など）")
+    p.add_argument("--end-date", default="2026-11-29", help="集計に使う最終日（entry_residual など）")
     p.add_argument("targets", nargs="+", help="course_master または sql/ 以下のファイル名（拡張子なし）")
     args = p.parse_args()
 
