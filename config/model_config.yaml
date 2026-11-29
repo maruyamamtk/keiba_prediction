@@ -121,7 +121,10 @@ tuning:
 
 # 評価設定
 evaluation:
+  # 着順0（取消・除外等）は評価対象外。@5 が主指標、@3 は過去比較用（Issue #472）
   metrics:
+    - "ndcg@5"
+    - "recall@5"
     - "ndcg@3"
     - "recall@3"
     - "auc"

@@ -300,6 +300,16 @@ def train_and_evaluate_new_model(
 # レポート生成
 # ---------------------------------------------------------------------------
 
+REPORT_METRICS: list[tuple[str, str]] = [
+    ("NDCG@5", "ndcg@5"),
+    ("Recall@5", "recall@5"),
+    ("NDCG@3", "ndcg@3"),
+    ("AUC", "auc"),
+    ("Recall@3", "recall@3"),
+]
+"""レポートの精度比較表に並べる指標（表示名, metrics のキー）"""
+
+
 def build_report(
     baseline_metrics: dict,
     new_metrics: dict,
@@ -327,6 +337,14 @@ def build_report(
     ndcg_b, ndcg_n = baseline_metrics["ndcg@3"], new_metrics["ndcg@3"]
     auc_b, auc_n = baseline_metrics["auc"], new_metrics["auc"]
     rec_b, rec_n = baseline_metrics["recall@3"], new_metrics["recall@3"]
+
+    metric_rows = "\n".join(
+        f"| **{label}** | {baseline_metrics[key]:.4f} | {new_metrics[key]:.4f} | "
+        f"{diff_str(new_metrics[key], baseline_metrics[key])} | "
+        f"{judge(new_metrics[key], baseline_metrics[key], threshold)} |"
+        for label, key in REPORT_METRICS
+        if key in baseline_metrics and key in new_metrics
+    )
 
     passed = all([
         ndcg_n >= ndcg_b - threshold,
@@ -371,9 +389,9 @@ def build_report(
 
 | 指標 | 既存モデル | 新モデル | 差分 | 判定 (±{threshold}) |
 |---|---|---|---|---|
-| **NDCG@3** | {ndcg_b:.4f} | {ndcg_n:.4f} | {diff_str(ndcg_n, ndcg_b)} | {judge(ndcg_n, ndcg_b, threshold)} |
-| **AUC** | {auc_b:.4f} | {auc_n:.4f} | {diff_str(auc_n, auc_b)} | {judge(auc_n, auc_b, threshold)} |
-| **Recall@3** | {rec_b:.4f} | {rec_n:.4f} | {diff_str(rec_n, rec_b)} | {judge(rec_n, rec_b, threshold)} |
+{metric_rows}
+
+> ※ 着順0（取消・除外等）の馬は評価から除外（Issue #472）。@5 は戦略の購入範囲に合わせた主指標、合否判定は従来どおり NDCG@3 / AUC / Recall@3
 
 ## モデル詳細
 
@@ -473,7 +491,9 @@ def main() -> int:
     logger.info(
         f"ベースライン: NDCG@3={baseline_metrics['ndcg@3']:.4f}, "
         f"AUC={baseline_metrics['auc']:.4f}, "
-        f"Recall@3={baseline_metrics['recall@3']:.4f}"
+        f"Recall@3={baseline_metrics['recall@3']:.4f}, "
+        f"NDCG@5={baseline_metrics['ndcg@5']:.4f}, "
+        f"Recall@5={baseline_metrics['recall@5']:.4f}"
     )
 
     # ── Step 4: 新モデル（チューニング + 学習 + 評価）──────────────────────
@@ -485,7 +505,9 @@ def main() -> int:
     logger.info(
         f"新モデル: NDCG@3={new_metrics['ndcg@3']:.4f}, "
         f"AUC={new_metrics['auc']:.4f}, "
-        f"Recall@3={new_metrics['recall@3']:.4f}"
+        f"Recall@3={new_metrics['recall@3']:.4f}, "
+        f"NDCG@5={new_metrics['ndcg@5']:.4f}, "
+        f"Recall@5={new_metrics['recall@5']:.4f}"
     )
 
     # ── Step 5: レポート生成 ─────────────────────────────────────────────

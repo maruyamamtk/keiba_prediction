@@ -236,7 +236,7 @@ class TestBuildReport:
         from scripts.generate_evaluation_report import build_report
 
         booster = self._make_mock_booster()
-        metrics = {"ndcg@3": 0.65, "recall@3": 0.75, "auc": 0.72, "num_races": 100, "num_rows": 1000}
+        metrics = {"ndcg@5": 0.68, "recall@5": 0.82, "ndcg@3": 0.65, "recall@3": 0.75, "auc": 0.72, "num_races": 100, "num_rows": 1000}
 
         report = build_report(
             booster=booster,
@@ -261,7 +261,7 @@ class TestBuildReport:
         from scripts.generate_evaluation_report import build_report
 
         booster = self._make_mock_booster()
-        metrics = {"ndcg@3": 0.65, "recall@3": 0.75, "auc": 0.72, "num_races": 100, "num_rows": 1000}
+        metrics = {"ndcg@5": 0.68, "recall@5": 0.82, "ndcg@3": 0.65, "recall@3": 0.75, "auc": 0.72, "num_races": 100, "num_rows": 1000}
 
         report = build_report(
             booster=booster,
@@ -290,7 +290,7 @@ class TestBuildReport:
 
         booster = self._make_mock_booster()
         # 目標達成
-        metrics_pass = {"ndcg@3": 0.75, "recall@3": 0.85, "auc": 0.80, "num_races": 100, "num_rows": 1000}
+        metrics_pass = {"ndcg@5": 0.8, "recall@5": 0.9, "ndcg@3": 0.75, "recall@3": 0.85, "auc": 0.80, "num_races": 100, "num_rows": 1000}
         report_pass = build_report(
             booster=booster, meta={},
             train_metrics=metrics_pass, valid_metrics=metrics_pass, test_metrics=None,
@@ -301,7 +301,7 @@ class TestBuildReport:
         assert "✓" in report_pass
 
         # 目標未達成
-        metrics_fail = {"ndcg@3": 0.50, "recall@3": 0.60, "auc": 0.55, "num_races": 100, "num_rows": 1000}
+        metrics_fail = {"ndcg@5": 0.55, "recall@5": 0.65, "ndcg@3": 0.50, "recall@3": 0.60, "auc": 0.55, "num_races": 100, "num_rows": 1000}
         report_fail = build_report(
             booster=booster, meta={},
             train_metrics=metrics_fail, valid_metrics=metrics_fail, test_metrics=None,
@@ -316,7 +316,7 @@ class TestBuildReport:
         from scripts.generate_evaluation_report import build_report
 
         booster = self._make_mock_booster()
-        metrics = {"ndcg@3": 0.65, "recall@3": 0.75, "auc": 0.72, "num_races": 100, "num_rows": 1000}
+        metrics = {"ndcg@5": 0.68, "recall@5": 0.82, "ndcg@3": 0.65, "recall@3": 0.75, "auc": 0.72, "num_races": 100, "num_rows": 1000}
 
         report = build_report(
             booster=booster, meta={},

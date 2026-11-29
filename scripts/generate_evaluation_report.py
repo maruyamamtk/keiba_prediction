@@ -27,6 +27,7 @@ import datetime
 import json
 import logging
 import os
+import sys
 import tempfile
 from pathlib import Path
 from typing import Optional
@@ -38,6 +39,8 @@ import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 import numpy as np
 import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 logger = logging.getLogger(__name__)
 
@@ -165,61 +168,22 @@ def compute_metrics(
     評価指標を計算する
 
     Returns:
-        NDCG@3, Recall@3, AUC, レース数を含む辞書
+        NDCG@5/@3, Recall@5/@3, AUC, レース数, 行数を含む辞書
     """
-    from sklearn.metrics import roc_auc_score
+    from src.models.train import evaluate_predictions
 
-    # finish_positionがNAの行（競走除外・中止馬など）を除外
+    # finish_positionがNAの行（競走除外・中止馬など）を除外。
+    # 着順0（取消・除外等）は evaluate_predictions 側で評価対象から外す（Issue #472）
     df = df[df["finish_position"].notna()].copy()
 
     X = _build_feature_matrix(booster, df)
-
     positions = df["finish_position"].values.astype(int)
-    y_binary = np.where((positions >= 1) & (positions <= 3), 1, 0)
     groups = df.groupby("race_id", sort=False).size().tolist()
-
     y_pred = booster.predict(X)
 
-    ndcg_scores = []
-    recall_scores = []
-    start = 0
-    for group_size in groups:
-        end = start + group_size
-        true_pos = positions[start:end]
-        pred = y_pred[start:end]
-
-        top3_pred_idx = np.argsort(pred)[::-1][:3]
-        top3_true_idx = set(np.where(true_pos <= 3)[0])
-
-        if len(top3_true_idx) > 0:
-            recall = len(set(top3_pred_idx) & top3_true_idx) / len(top3_true_idx)
-            recall_scores.append(recall)
-
-        relevance = np.where(true_pos <= 3, 1.0, 0.0)
-        pred_order = np.argsort(pred)[::-1]
-        dcg = sum(
-            relevance[pred_order[i]] / np.log2(i + 2)
-            for i in range(min(3, group_size))
-        )
-        ideal_order = np.argsort(relevance)[::-1]
-        idcg = sum(
-            relevance[ideal_order[i]] / np.log2(i + 2)
-            for i in range(min(3, group_size))
-        )
-        if idcg > 0:
-            ndcg_scores.append(dcg / idcg)
-
-        start = end
-
-    auc = float(roc_auc_score(y_binary, y_pred)) if len(np.unique(y_binary)) >= 2 else 0.0
-
-    return {
-        "ndcg@3": float(np.mean(ndcg_scores)) if ndcg_scores else 0.0,
-        "recall@3": float(np.mean(recall_scores)) if recall_scores else 0.0,
-        "auc": auc,
-        "num_races": len(groups),
-        "num_rows": len(df),
-    }
+    metrics = evaluate_predictions(positions, y_pred, groups)
+    metrics["num_rows"] = len(df)
+    return metrics
 
 
 # ---------------------------------------------------------------------------
@@ -262,7 +226,7 @@ def plot_monthly_metrics(
     output_path: Optional[str] = None,
 ) -> str:
     """月次評価指標の推移グラフを生成し、ファイルパスを返す"""
-    from sklearn.metrics import roc_auc_score
+    from src.models.train import evaluate_predictions
 
     df = df.copy()
     df["race_date"] = pd.to_datetime(df["race_date"])
@@ -281,39 +245,14 @@ def plot_monthly_metrics(
         X = _build_feature_matrix(booster, monthly)
 
         positions = monthly["finish_position"].values.astype(int)
-        y_binary = np.where((positions >= 1) & (positions <= 3), 1, 0)
         groups = monthly.groupby("race_id", sort=False).size().tolist()
-
         y_pred = booster.predict(X)
-
-        ndcg_list, recall_list = [], []
-        start = 0
-        for g in groups:
-            end = start + g
-            true_pos = positions[start:end]
-            pred = y_pred[start:end]
-
-            top3_pred_idx = set(np.argsort(pred)[::-1][:3])
-            top3_true_idx = set(np.where(true_pos <= 3)[0])
-            if top3_true_idx:
-                recall_list.append(len(top3_pred_idx & top3_true_idx) / len(top3_true_idx))
-
-            relevance = np.where(true_pos <= 3, 1.0, 0.0)
-            pred_order = np.argsort(pred)[::-1]
-            dcg = sum(relevance[pred_order[i]] / np.log2(i + 2) for i in range(min(3, g)))
-            ideal_order = np.argsort(relevance)[::-1]
-            idcg = sum(relevance[ideal_order[i]] / np.log2(i + 2) for i in range(min(3, g)))
-            if idcg > 0:
-                ndcg_list.append(dcg / idcg)
-            start = end
-
-        auc = float(roc_auc_score(y_binary, y_pred)) if len(np.unique(y_binary)) >= 2 else None
-
+        m = evaluate_predictions(positions, y_pred, groups, ks=(3,))
         records.append({
             "month": str(month),
-            "ndcg@3": np.mean(ndcg_list) if ndcg_list else None,
-            "recall@3": np.mean(recall_list) if recall_list else None,
-            "auc": auc,
+            "ndcg@3": m["ndcg@3"],
+            "recall@3": m["recall@3"],
+            "auc": m["auc"] or None,  # 正例/負例が揃わずAUCを計算できない月は欠損
         })
 
     if not records:
@@ -390,15 +329,16 @@ def build_report(
     # 評価指標テーブル
     def metrics_row(split_name: str, m: Optional[dict]) -> str:
         if m is None:
-            return f"| {split_name} | - | - | - | - | - |\n"
+            return f"| {split_name} | - | - | - | - | - | - | - |\n"
         return (
-            f"| {split_name} | {m['ndcg@3']:.4f} | {m['recall@3']:.4f} | "
+            f"| {split_name} | {m['ndcg@5']:.4f} | {m['recall@5']:.4f} | "
+            f"{m['ndcg@3']:.4f} | {m['recall@3']:.4f} | "
             f"{m['auc']:.4f} | {m['num_races']:,} | {m['num_rows']:,} |\n"
         )
 
     metrics_table = (
-        "| Split | NDCG@3 | Recall@3 | AUC | レース数 | 行数 |\n"
-        "|-------|--------|----------|-----|----------|------|\n"
+        "| Split | NDCG@5 | Recall@5 | NDCG@3 | Recall@3 | AUC | レース数 | 行数 |\n"
+        "|-------|--------|----------|--------|----------|-----|----------|------|\n"
     )
     metrics_table += metrics_row("学習 (Train)", train_metrics)
     metrics_table += metrics_row("検証 (Valid)", valid_metrics)
@@ -675,6 +615,8 @@ def main():
     if mm_path:
         print(f"月次推移グラフ: {mm_path}")
     print(f"\n評価指標（検証データ）:")
+    print(f"  NDCG@5:   {valid_metrics['ndcg@5']:.4f}")
+    print(f"  Recall@5: {valid_metrics['recall@5']:.4f}")
     print(f"  NDCG@3:   {valid_metrics['ndcg@3']:.4f}")
     print(f"  Recall@3: {valid_metrics['recall@3']:.4f}")
     print(f"  AUC:      {valid_metrics['auc']:.4f}")
