@@ -182,25 +182,110 @@ def asof_rate(df: pd.DataFrame, key: pd.Series, y: str = "top3") -> tuple[pd.Ser
     return pd.Series(m["cs"].to_numpy(), index=df.index), pd.Series(m["cn"].to_numpy(), index=df.index)
 
 
-def build_te(entries: pd.DataFrame, levels: pd.DataFrame, prefix: str) -> pd.DataFrame:
-    df = entries[["race_id", "horse_id", "race_date", "top3", "category"] + sum(GRANS.values(), [])].copy()
-    df = df.loc[:, ~df.columns.duplicated()].merge(levels, on=["race_id", "horse_id"], how="left")
-    df["top3"] = df["top3"].astype(float)
+# 変数ごとに、意味の対応する今回レースの属性（発走前に分かるもの）をキーにする「対応版」
+# 属性の作り方は race_attributes を参照
+MATCHED = {
+    "x_growth": {"age": ["age6"], "agecat": ["age6", "category"]},
+    "x_surface": {"surf": ["course_type"], "surftrk": ["course_type", "track3"]},
+    "x_distance": {"band": ["category"], "svd": ["course_type", "venue_code", "distance"]},
+    "x_agari": {"expag": ["course_type", "exp_agari3"], "expagtrk": ["course_type", "exp_agari3", "track3"]},
+    "x_lap": {"pace": ["course_type", "pace_forecast"], "pacecat": ["category", "pace_forecast"]},
+    "x_time": {"trk": ["course_type", "track3"], "trkseason": ["course_type", "track3", "season"],
+               "exptm": ["course_type", "exp_time3"]},
+    "x_slope": {"slope": ["slope3"], "slopesurf": ["slope3", "course_type"]},
+    "x_left": {"turn": ["left"], "turnsurf": ["left", "course_type"]},
+    "x_straight": {"str": ["straight3"], "strsurf": ["straight3", "course_type"]},
+    "race_type": {"exptype": ["course_type", "exp_type"], "pacetrk": ["course_type", "pace_forecast", "track3"]},
+}
+TRACK_CODE = {1: "good", 2: "slightly_heavy", 3: "heavy", 4: "heavy"}
+TRACK_GROUP = {"good": "good", "slightly_heavy": "slightly_heavy", "heavy": "heavy", "bad": "heavy"}
+EXP_K = 10.0  # コースの典型値の擬似カウント（レース数）
+
+
+def _tertile(s: pd.Series) -> pd.Series:
+    q = s.quantile([1 / 3, 2 / 3]).to_numpy()
+    return pd.Series(np.where(s.isna(), np.nan, np.digitize(s, q) - 1), index=s.index)  # -1 / 0 / +1
+
+
+def race_attributes(entries: pd.DataFrame, race_pre: pd.DataFrame, extra: pd.DataFrame) -> pd.DataFrame:
+    """出走ごとの、発走前に分かる今回レースの属性。
+
+    - age6: 2歳 / 3歳春（1〜5月）/ 3歳夏以降 / 4歳 / 5歳 / 6歳以上
+    - track3: 当日朝の馬場状態（KAA、良 / 稍重 / 重・不良）。KAA の欠けている期間は成績の馬場状態で補う
+    - pace_forecast: JRDB のペース予想（H/M/S、レースで1つ）
+    - season: 冬（12〜2月）/ 春 / 夏 / 秋
+    - slope3 / left / straight3: コースの坂（急坂・ゆるい坂・平坦）/ 回り / 直線の長さ（3分位）
+    - exp_agari3 / exp_time3: そのコース（場×芝ダ×距離×内外）× 馬場状態の、前日までのレースの上がり・全体時計の平均
+      （カテゴリ×馬場状態の平均へ縮約）の3分位。ラップの形はコースごとに標準化されていてコースの典型値では予測できない
+      （3分位の平均がどれも≈0）ので、ペース予想を使う
+    - exp_type: 上がり（exp_agari3）・ラップ（ペース予想 H=前傾 / M・S=後傾）・時計（exp_time3）から求めたレース展開タイプ
+    """
+    df = entries.copy()
+    age, month = df["horse_age"].astype(float), df["race_date"].dt.month
+    df["age6"] = np.where(age <= 2, "2", np.where(age == 3, np.where(month <= 5, "3s", "3a"),
+                          np.where(age >= 6, "6+", age.astype("Int64").astype(str))))
+    df["season"] = ((month % 12) // 3).map({0: "win", 1: "spr", 2: "sum", 3: "aut"})
+    pre = race_pre[["race_id", "pace_forecast", "turf_condition_code", "dirt_condition_code"]]
+    df = df.merge(pre, on="race_id", how="left")
+    code = np.where(df["course_type"] == "turf", df["turf_condition_code"], df["dirt_condition_code"])
+    trk = pd.Series(code, index=df.index).map(TRACK_CODE)
+    fallback = df[["race_id", "horse_id"]].merge(extra[["race_id", "horse_id", "track_cond_group"]],
+                                                 on=["race_id", "horse_id"], how="left")["track_cond_group"].map(TRACK_GROUP)
+    df["track3"] = trk.fillna(pd.Series(fallback.to_numpy(), index=df.index))
+    df["slope3"] = df["x_slope"].astype(str)
+    df["left"] = df["x_left"].astype(str)
+    df["straight3"] = _tertile(df["x_straight"]).astype(str)
+    # コース × 馬場状態の典型的な上がり・全体時計（as-of）
+    races = df.drop_duplicates("race_id")[["race_id", "race_date", "category", "venue_code", "course_type", "distance",
+                                           "inner_outer", "track3", "pace_forecast", "x_agari", "x_time"]].reset_index(drop=True)
+    course = races[["venue_code", "course_type", "distance", "inner_outer", "track3"]].astype(str).agg("|".join, axis=1)
+    catk = races[["category", "track3"]].astype(str).agg("|".join, axis=1)
+    for ax, name in (("x_agari", "exp_agari3"), ("x_time", "exp_time3")):
+        r = races[races[ax].notna()]
+        cs, cn = asof_rate(r, course[r.index], ax)
+        gs, gn = asof_rate(r, catk[r.index], ax)
+        prior = (gs / gn.replace(0, np.nan)).fillna(0.0)
+        races.loc[r.index, name + "_v"] = (cs + EXP_K * prior) / (cn + EXP_K)
+        races[name] = _tertile(races[name + "_v"])
+    lap = races["pace_forecast"].map({"H": 1.0, "M": -1.0, "S": -1.0})
+    races["exp_type"] = [race_type(a, l, t, 0.5)["key"] if np.isfinite([a, l, t]).all() else None
+                         for a, l, t in np.column_stack([races["exp_agari3"], lap, races["exp_time3"]]).astype(float)]
+    keep = ["race_id", "exp_agari3", "exp_time3", "exp_type"]
+    df = df.merge(races[keep], on="race_id", how="left")
+    return df
+
+
+def _te_columns(df: pd.DataFrame, specs: list[tuple[str, str, list[str]]], prefix: str) -> pd.DataFrame:
+    """specs: [(変数, 条件の名前, 条件の列)]。各主体について TE 列を作る。条件の列が欠損の行は TE も欠損。"""
     p_all = df["top3"].mean()
     out = df[["race_id", "horse_id"]].copy()
-    for g, cols in GRANS.items():
-        cond = df[cols].astype(str).agg("|".join, axis=1)
-        cs, cn = asof_rate(df, cond)
-        p_cond = (cs + M * p_all) / (cn + M)
+    cache: dict[tuple, tuple] = {}
+    for v, g, cols in specs:
+        if tuple(cols) not in cache:
+            ok = df[cols].notna().all(axis=1) & (df[cols].astype(str) != "nan").all(axis=1)
+            cond = df[cols].astype(str).agg("|".join, axis=1)
+            cs, cn = asof_rate(df, cond)
+            cache[tuple(cols)] = (cond, (cs + M * p_all) / (cn + M), ok)
+        cond, p_cond, ok = cache[tuple(cols)]
         for kind in KINDS:
-            for v in VARS:
-                lv = df[level_col(kind, v)]
-                key = lv.astype(str) + "#" + cond
-                ks, kn = asof_rate(df, key)
-                te = (ks + M * p_cond) / (kn + M) - p_cond
-                out[f"{prefix}_{kind}_{v}_{g}"] = te.where(lv.notna()).astype("float32")
-        logger.info("%s: %s done", prefix, g)
+            lv = df[level_col(kind, v)]
+            ks, kn = asof_rate(df, lv.astype(str) + "#" + cond)
+            te = (ks + M * p_cond) / (kn + M) - p_cond
+            out[f"{prefix}_{kind}_{v}_{g}"] = te.where(lv.notna() & ok).astype("float32")
     return out
+
+
+def build_te(entries: pd.DataFrame, levels: pd.DataFrame, prefix: str, matched: bool = False,
+             race_pre: pd.DataFrame | None = None, extra: pd.DataFrame | None = None) -> pd.DataFrame:
+    """matched=False: 全変数 × 3つの共通条件（GRANS）。matched=True: 変数ごとに意味の対応する条件（MATCHED）。"""
+    df = race_attributes(entries, race_pre, extra) if matched else entries.copy()
+    df = df.merge(levels, on=["race_id", "horse_id"], how="left")
+    df["top3"] = df["top3"].astype(float)
+    if matched:
+        specs = [(v, g, cols) for v, gs in MATCHED.items() for g, cols in gs.items()]
+    else:
+        specs = [(v, g, cols) for g, cols in GRANS.items() for v in VARS]
+    return _te_columns(df, specs, prefix)
 
 
 def main() -> None:
@@ -219,13 +304,18 @@ def main() -> None:
     b.add_argument("--levels", type=Path, required=True)
     b.add_argument("--prefix", required=True)
     b.add_argument("--out", type=Path, required=True)
+    b.add_argument("--matched", action="store_true", help="変数ごとに意味の対応する条件で作る（--race-pre / --extra が必要）")
+    b.add_argument("--race-pre", type=Path, help="レース単位のペース予想・当日朝の馬場状態の parquet")
+    b.add_argument("--extra", type=Path)
     args = p.parse_args()
     entries = pd.read_parquet(args.entries)
     if args.cmd == "levels":
         lv = build_levels(entries, pd.read_parquet(args.extra), args.logic, args.labels, args.workers)
         lv.to_parquet(args.out)
     else:
-        build_te(entries, pd.read_parquet(args.levels), args.prefix).to_parquet(args.out)
+        rp = pd.read_parquet(args.race_pre) if args.race_pre else None
+        ex = pd.read_parquet(args.extra) if args.extra else None
+        build_te(entries, pd.read_parquet(args.levels), args.prefix, args.matched, rp, ex).to_parquet(args.out)
     logger.info("wrote %s", args.out)
 
 
