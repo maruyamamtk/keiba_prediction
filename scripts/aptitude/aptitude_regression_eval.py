@@ -49,6 +49,16 @@ CANDIDATES = {
     "nolevel": ar.with_groups(ar.DEFAULT, level=None),
     "distcont": ar.with_groups(ar.DEFAULT, distance=["dist", "dist2"]),
     "noclip": replace(ar.DEFAULT, clip_sd=None),
+    # 2回目（2019〜2023年の隔月で τ² を小さくするほど良く、calib もまだ 1 未満だったため）
+    "tau0.15": replace(ar.DEFAULT, tau_scale=0.15),
+    "tau0.1": replace(ar.DEFAULT, tau_scale=0.1),
+    "tau0.05": replace(ar.DEFAULT, tau_scale=0.05),
+    "tau0.25_dc": replace(ar.with_groups(ar.DEFAULT, distance=["dist", "dist2"]), tau_scale=0.25),
+    "tau0.1_dc": replace(ar.with_groups(ar.DEFAULT, distance=["dist", "dist2"]), tau_scale=0.1),
+    # 3回目（過去走1〜2走の馬だけ calib≈0.6 = 血統の傾きが振れすぎ）
+    "tau0.25_dc_ped0.5": replace(ar.with_groups(ar.DEFAULT, distance=["dist", "dist2"]), tau_scale=0.25, ped_tau_scale=0.5),
+    "tau0.25_dc_ped0.25": replace(ar.with_groups(ar.DEFAULT, distance=["dist", "dist2"]), tau_scale=0.25, ped_tau_scale=0.25),
+    "tau0.25_dc_ped0.1": replace(ar.with_groups(ar.DEFAULT, distance=["dist", "dist2"]), tau_scale=0.25, ped_tau_scale=0.1),
 }
 CLIP_SD = 2.5
 _G: dict = {}

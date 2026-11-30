@@ -66,12 +66,14 @@ class Config:
     groups: 変数グループ → 列。距離を連続値にするなら distance=["dist", "dist2"]
     sire_weight: 馬の事前分布での父馬の重み（残りが母父馬）
     tau_scale: 推定した τ²（傾きのばらつき）の倍率。小さいほど強く縮約する
+    ped_tau_scale: 系統・父馬・母父馬の段にだけ、さらにかける τ² の倍率
     clip_sd: 同じ馬の平均からのずれの切り詰め（None なら切り詰めない）
     """
 
     groups: tuple = tuple((k, tuple(v)) for k, v in GROUPS.items())
     sire_weight: float = 2 / 3
     tau_scale: float = 1.0
+    ped_tau_scale: float = 1.0
     clip_sd: float | None = 2.5
 
     @property
@@ -80,6 +82,12 @@ class Config:
 
 
 DEFAULT = Config()
+
+
+def _selected() -> Config:
+    """評価（aptitude_regression_eval.py、2019〜2023年で選び2024〜2026年で確認）で選んだ設定:
+    τ² を 0.25 倍（縮約を強く）・距離を連続値（距離と2乗）。"""
+    return replace(with_groups(DEFAULT, distance=["dist", "dist2"]), tau_scale=0.25)
 
 
 def with_groups(cfg: Config, **changes: list[str] | None) -> Config:
@@ -180,8 +188,9 @@ def fit_snapshot(hist: pd.DataFrame, cfg: Config = DEFAULT) -> dict:
     for kind, ent, line in (("sire", "sire_name", "sire_line_code"), ("bms", "broodmare_sire_name", "broodmare_sire_line_code")):
         s = c[c[ent].notna()].copy()
         s[line] = s[line].fillna("unknown")
-        lv = _fit_level(s, line, ax, base, sigma2, cfg.tau_scale)
-        ped[kind] = _fit_level(s, ent, ax, lv, sigma2, cfg.tau_scale, prior_key=line).set_index(ent)[ax]
+        pts = cfg.tau_scale * cfg.ped_tau_scale
+        lv = _fit_level(s, line, ax, base, sigma2, pts)
+        ped[kind] = _fit_level(s, ent, ax, lv, sigma2, pts, prior_key=line).set_index(ent)[ax]
     horses = c.drop_duplicates("horse_id")[["horse_id", "sire_name", "broodmare_sire_name"]]
     prior = horse_prior(horses, ped, base, cfg.sire_weight)
     h = _fit_level(c, "horse_id", ax, prior.reset_index(), sigma2, cfg.tau_scale, prior_key="horse_id").set_index("horse_id")[ax]
@@ -247,11 +256,11 @@ def _init(df: pd.DataFrame, cfg: Config = DEFAULT) -> None:
     _G["df"], _G["cfg"] = df, cfg
 
 
-def build(entries: pd.DataFrame, race_pre: pd.DataFrame, extra: pd.DataFrame, workers: int) -> pd.DataFrame:
+def build(entries: pd.DataFrame, race_pre: pd.DataFrame, extra: pd.DataFrame, workers: int, cfg: Config = DEFAULT) -> pd.DataFrame:
     df = prepare(entries, race_pre, extra)
     cutoffs = pd.date_range(FIRST_SNAPSHOT, df["race_date"].max(), freq="MS")
     parts = []
-    with ProcessPoolExecutor(workers, initializer=_init, initargs=(df,)) as ex:
+    with ProcessPoolExecutor(workers, initializer=_init, initargs=(df, cfg)) as ex:
         for c, part in zip(cutoffs, ex.map(_month, cutoffs)):
             parts.append(part)
             logger.info("snapshot %s: %d runs", c.date(), len(part))
@@ -271,9 +280,11 @@ def main() -> None:
     p.add_argument("--race-pre", type=Path, required=True)
     p.add_argument("--extra", type=Path, required=True)
     p.add_argument("--workers", type=int, default=2)
+    p.add_argument("--config", choices=["default", "selected"], default="selected")
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()
-    out = build(pd.read_parquet(args.entries), pd.read_parquet(args.race_pre), pd.read_parquet(args.extra), args.workers)
+    cfg = _selected() if args.config == "selected" else DEFAULT
+    out = build(pd.read_parquet(args.entries), pd.read_parquet(args.race_pre), pd.read_parquet(args.extra), args.workers, cfg)
     out.to_parquet(args.out)
     logger.info("wrote %s %s", args.out, out.shape)
 
