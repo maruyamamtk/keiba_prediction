@@ -198,7 +198,6 @@ MATCHED = {
     "race_type": {"exptype": ["course_type", "exp_type"], "pacetrk": ["course_type", "pace_forecast", "track3"]},
 }
 TRACK_CODE = {1: "good", 2: "slightly_heavy", 3: "heavy", 4: "heavy"}
-TRACK_GROUP = {"good": "good", "slightly_heavy": "slightly_heavy", "heavy": "heavy", "bad": "heavy"}
 EXP_K = 10.0  # コースの典型値の擬似カウント（レース数）
 
 
@@ -211,7 +210,7 @@ def race_attributes(entries: pd.DataFrame, race_pre: pd.DataFrame, extra: pd.Dat
     """出走ごとの、発走前に分かる今回レースの属性。
 
     - age6: 2歳 / 3歳春（1〜5月）/ 3歳夏以降 / 4歳 / 5歳 / 6歳以上
-    - track3: 当日朝の馬場状態（KAA、良 / 稍重 / 重・不良）。KAA の欠けている期間は成績の馬場状態で補う
+    - track3: 前日時点の予想馬場状態（KAA、良 / 稍重 / 重・不良）。予想と確定の一致率は約76%
     - pace_forecast: JRDB のペース予想（H/M/S、レースで1つ）
     - season: 冬（12〜2月）/ 春 / 夏 / 秋
     - slope3 / left / straight3: コースの坂（急坂・ゆるい坂・平坦）/ 回り / 直線の長さ（3分位）
@@ -228,10 +227,9 @@ def race_attributes(entries: pd.DataFrame, race_pre: pd.DataFrame, extra: pd.Dat
     pre = race_pre[["race_id", "pace_forecast", "turf_condition_code", "dirt_condition_code"]]
     df = df.merge(pre, on="race_id", how="left")
     code = np.where(df["course_type"] == "turf", df["turf_condition_code"], df["dirt_condition_code"])
-    trk = pd.Series(code, index=df.index).map(TRACK_CODE)
-    fallback = df[["race_id", "horse_id"]].merge(extra[["race_id", "horse_id", "track_cond_group"]],
-                                                 on=["race_id", "horse_id"], how="left")["track_cond_group"].map(TRACK_GROUP)
-    df["track3"] = trk.fillna(pd.Series(fallback.to_numpy(), index=df.index))
+    # 前日時点の予想馬場（KAA、データ区分 4=前日 がほぼ全件）だけを使う。確定馬場（成績）は推論時点で分からないので使わない。
+    # KAA の欠けている期間（2016・2019・2022・2025年の一部）は欠損のまま
+    df["track3"] = pd.Series(code, index=df.index).map(TRACK_CODE)
     df["slope3"] = df["x_slope"].astype(str)
     df["left"] = df["x_left"].astype(str)
     df["straight3"] = _tertile(df["x_straight"]).astype(str)
