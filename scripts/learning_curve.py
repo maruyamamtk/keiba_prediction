@@ -164,15 +164,17 @@ def run_complexity(path: str, out: Path) -> None:
     rows = []
     for seed in seeds:
         for nl in leaves:
-            # 早期終了を実質無効にして rounds まで学習し、途中のラウンドで評価する
+            # 検証データを渡さずに rounds まで固定で学習し、途中のラウンドで評価する。
+            # 検証データを渡すと早期終了コールバックが働き、学習後にモデルが best_iteration で
+            # 切り詰められて、それより後のラウンドが評価できなくなる
             r = LGBMRankerMulti(LGBMRankerMultiConfig(
-                params={**_params(seed), "num_leaves": nl}, num_boost_round=rounds,
-                early_stopping_rounds=rounds, log_evaluation=0))
-            r.train(X_tr, y_tr, g_tr, X_va, y_va, g_va, categorical_feature=cats)
+                params={**_params(seed), "num_leaves": nl}, num_boost_round=rounds, log_evaluation=0))
+            r.train(X_tr, y_tr, g_tr, categorical_feature=cats)
+            if r.model.num_trees() != rounds:
+                raise RuntimeError(f"木の数 {r.model.num_trees()} != {rounds}")
             Xp_tr, Xp_va = r._prepare_prediction_data(X_tr), r._prepare_prediction_data(X_va)
             for k in CHECKPOINTS:
                 row = {"valid_end": valid_end, "num_leaves": nl, "seed": seed, "rounds": k,
-                       "best_iter": r.model.best_iteration,
                        **_eval(m_tr, r.model.predict(Xp_tr, num_iteration=k), g_tr, "train"),
                        **_eval(m_va, r.model.predict(Xp_va, num_iteration=k), g_va, "valid")}
                 print(row, flush=True)
