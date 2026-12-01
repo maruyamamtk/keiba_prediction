@@ -796,3 +796,38 @@ class TestFinishTimeLeakExcluded:
         assert "course_type" in X.columns
 
 
+
+
+class TestInferenceConstantColumnsExcluded:
+    """推論パスで常に定数になるウィンドウ列の除外テスト（Issue #496）
+
+    前日までの行を参照するウィンドウ列は、本番の推論パス（単日の軽量クエリ）では
+    前日までの行がなく補完の定数になり、学習データと値の分布がずれる。
+    本番設定で説明変数から外れていることを保証する。
+    """
+
+    INFERENCE_CONSTANT_COLUMNS = [
+        "finish_time_normalized",
+        "last_3f_normalized",
+        "course_pace_score",
+        "gate_style_advantage_score",
+        "gate_style_advantage_flag",
+        "gate_style_course_te",
+    ]
+
+    def test_columns_in_production_exclude_columns(self):
+        """本番 model_config.yaml の exclude_columns に6列すべてが含まれる"""
+        exclude = load_config(str(CONFIG_PATH))["data"]["exclude_columns"]
+        missing = [c for c in self.INFERENCE_CONSTANT_COLUMNS if c not in exclude]
+        assert not missing, f"exclude_columns に無い列: {missing}（Issue #496）"
+
+    def test_build_feature_matrix_drops_columns_with_production_config(self):
+        """本番設定で build_feature_matrix が6列を特徴量行列から外し、他の列は残す"""
+        data_config = load_config(str(CONFIG_PATH))["data"]
+        df = pd.DataFrame({c: [0.0, 1.0] for c in self.INFERENCE_CONSTANT_COLUMNS} | {"idm": [50.0, 48.0]})
+
+        X = build_feature_matrix(
+            df, data_config["exclude_columns"], data_config.get("categorical_columns", [])
+        )
+
+        assert list(X.columns) == ["idm"]
