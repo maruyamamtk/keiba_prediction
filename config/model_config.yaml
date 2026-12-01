@@ -56,6 +56,14 @@ data:
     - "trainer_id"
     - "created_at"
     - "race_number"
+    # 前日までの行を参照するウィンドウ列。本番の推論パス（単日の軽量クエリ）では前日までの行がなく、
+    # 常に補完の定数になるため学習と推論で値がずれる。外しても精度は同等（#488 の A/B）なので除外する（Issue #496）。
+    - "finish_time_normalized"
+    - "last_3f_normalized"
+    - "course_pace_score"
+    - "gate_style_advantage_score"
+    - "gate_style_advantage_flag"
+    - "gate_style_course_te"
 
   # カテゴリカル特徴量
   categorical_columns:

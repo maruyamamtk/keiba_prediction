@@ -5014,6 +5014,7 @@ from
   coalesce(ema_upside_rate, _ema_upside_rate_med, 0) as ema_upside_rate,
   coalesce(max_upside_rate, _max_upside_rate_med, 0) as max_upside_rate,
   coalesce(min_upside_rate, _min_upside_rate_med, 0) as min_upside_rate,
+  -- 次の列は推論パス（単日の軽量クエリ）で常に定数になるためモデルでは使わない（config の exclude_columns、Issue #496）
   coalesce(finish_time_normalized, _finish_time_normalized_med, 0) as finish_time_normalized,
   coalesce(last_3f_normalized, _last_3f_normalized_med, 0) as last_3f_normalized,
   coalesce(idm_trend_3, _idm_trend_3_med, 0) as idm_trend_3,
@@ -5093,6 +5094,7 @@ from
   coalesce(idm_zone_neutral_4, _idm_zone_neutral_4_med, 0) as idm_zone_neutral_4,
   coalesce(idm_zone_neutral_5, _idm_zone_neutral_5_med, 0) as idm_zone_neutral_5,
   coalesce(idm_zone_neutral_trend, _idm_zone_neutral_trend_med, 0) as idm_zone_neutral_trend,
+  -- 次の列は推論パス（単日の軽量クエリ）で常に定数になるためモデルでは使わない（config の exclude_columns、Issue #496）
   coalesce(course_pace_score, _course_pace_score_med, 2.5) as course_pace_score,
   coalesce(gate_style_advantage_score, _gate_style_advantage_score_med, 0.0) as gate_style_advantage_score,
   coalesce(gate_style_course_te, _gate_style_course_te_med, 0.22) as gate_style_course_te,
