@@ -1,0 +1,7 @@
+valid_end,compare,valid,auc,rows_a,rows_b,races_a,races_b,top5_shap
+2026-11-29,train_all,2026-05-27〜2026-11-27,0.9957,19824,19402,1402,1402,"dirt_bias, turf_bias, mare_placed_avg_distance, gate_style_advantage_score, age_condition"
+2026-11-29,prev_year,2026-05-27〜2026-11-27,0.9822,19257,19402,1386,1402,"turf_bias, dirt_bias, turf_condition_outer, prev1_straight_bias_innermost, straight_bias_innermost"
+2026-05-29,train_all,2025-11-29〜2026-05-29,0.9918,21663,22147,1541,1541,"turf_bias, dirt_bias, mare_placed_avg_distance, straight_bias_range, straight_bias_innermost"
+2026-05-29,prev_year,2025-11-29〜2026-05-29,0.9898,22126,22147,1527,1541,"turf_bias, dirt_bias, ema_idm_zone_neutral_diff, course_pace_score, direction"
+2025-11-29,train_all,2025-05-28〜2025-11-28,0.9885,19625,19257,1386,1386,"turf_bias, dirt_bias, mare_race_count, mare_placed_avg_distance, mare_avg_race_distance"
+2025-11-29,prev_year,2025-05-28〜2025-11-28,0.9857,18801,19257,1368,1386,"turf_bias, dirt_bias, turf_condition_outer, straight_bias_innermost, prev1_straight_bias_inner"
