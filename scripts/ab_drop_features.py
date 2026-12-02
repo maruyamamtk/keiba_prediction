@@ -2,7 +2,7 @@
 
 usage: MODEL_META=<meta.json> VALID_END=YYYY-MM-DD SEEDS=1,2,3,4,5,6 \
   .venv/bin/python scripts/ab_drop_features.py <training_data.parquet> <出力フォルダ> <案:列1,列2,...> [<案:...> ...]
-案の名前が base のときは何も除かない（base の再現確認用）。
+案の名前が base のときは何も除かない（base の再現確認用）。列の代わりに @ファイル（1行1列）も渡せる（Issue #490）。
 20260927 本番モデルのパラメータで固定（チューニングなし）し、乱数シードごとに学習・検証期間で評価する。
 """
 from __future__ import annotations
@@ -22,6 +22,15 @@ from src.models.lgbm_ranker_multi import LGBMRankerMulti, LGBMRankerMultiConfig 
 from src.models.train import (  # noqa: E402
     evaluate_predictions, load_config, prepare_features_multi_label, split_train_valid_predict,
 )
+
+
+def parse_drop_columns(name: str, cols: str) -> list[str]:
+    """案の「除く列」。cols は カンマ区切り か @ファイル（1行1列、空行は無視）。base は何も除かない。"""
+    if name == "base":
+        return []
+    if cols.startswith("@"):
+        return [c.strip() for c in Path(cols[1:]).read_text().splitlines() if c.strip()]
+    return [c for c in cols.split(",") if c]
 
 
 def main() -> None:
@@ -50,7 +59,7 @@ def main() -> None:
     rows = []
     for spec in arms:
         name, _, cols = spec.partition(":")
-        drop = [c for c in cols.split(",") if c] if name != "base" else []
+        drop = parse_drop_columns(name, cols)
         missing = [c for c in drop if c not in X_tr_all.columns]
         if missing:
             raise SystemExit(f"{name}: 特徴量にない列 {missing}")
