@@ -169,3 +169,17 @@ def test_load_market_filters_bet_types(tmp_path):
     m = lo.load_market(tmp_path, ["place", "wide"])
     assert m["combo"]["bet_type"].tolist() == ["wide"]
     assert (m["combo"]["race_id"] == "1").all()
+
+
+def test_summarize_backtest_pairs_with_base():
+    rows = []
+    for arm, rr in [("base", 100.0), ("binary", 110.0)]:
+        for seed in (1, 2):
+            for strat in ("prod", "er1.2_mp0.1"):
+                rows.append({"valid_end": "2026-11-29", "arm": arm, "seed": seed, "calib": "prod", "strategy": strat,
+                             "brier": 0.13, "logloss": 0.4, "recovery_rate": rr + seed, "total_bets": 10,
+                             "bet_amount": 1000.0, "payout": 10 * (rr + seed)})
+    s = lo.summarize_backtest(pd.DataFrame(rows)).set_index("arm")
+    assert s.loc["base", "d_grid_vs_base"] == 0
+    assert s.loc["binary", "d_grid_vs_base"] == pytest.approx(10.0)
+    assert s.loc["binary", "rr_prod"] == pytest.approx(111.5)

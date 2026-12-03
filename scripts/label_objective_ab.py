@@ -11,6 +11,8 @@ usage:
   .venv/bin/python scripts/label_objective_ab.py backtest <出力フォルダ> [<VALID_END> ...]
       予測を検証期間の前半・後半で交差させて校正（前半で当てはめ→後半に適用、その逆）し、
       固定パラメータの戦略（本番と同じ select_bets_for_race）で回収率を出す
+  .venv/bin/python scripts/label_objective_ab.py summary <出力フォルダ>
+      精度（ab_summary.csv）と回収率（backtest_summary.csv）の集計
 
 案（ARMS）: モデル設定（目的関数とラベル）以外は同じ。20260927 本番モデルのパラメータ固定・チューニングなし。
 早期終了の基準もすべての案で本番と同じ（検証期間の JRA 賞金ウェイトの NDCG@5）にそろえる。
@@ -496,6 +498,48 @@ def run_backtest(out: Path, valid_ends: list[str], workers: int = 8) -> None:
             pd.DataFrame(rows).to_csv(res_path, index=False)
 
 
+def summarize_backtest(bt: pd.DataFrame) -> pd.DataFrame:
+    """（期間・案・校正）ごとの集計。回収率は払戻合計 / 賭け金合計（シードをまとめる）。
+    rr_prod: 本番の戦略パラメータ、rr_grid: 固定グリッド9点をまとめた値、
+    d_grid_vs_base: 同じシード・同じ戦略の base との回収率の差の平均（対応比較・#471 の方式）"""
+    bt = bt.copy()
+    bt["valid_end"] = bt["valid_end"].astype(str)
+    base = bt[(bt["arm"] == "base") & (bt["calib"] == "prod")].set_index(["valid_end", "seed", "strategy"])
+    bt["d_vs_base"] = bt["recovery_rate"].values - base["recovery_rate"].reindex(
+        pd.MultiIndex.from_frame(bt[["valid_end", "seed", "strategy"]])).values
+    rows = []
+    for (ve, arm, cal), g in bt.groupby(["valid_end", "arm", "calib"], sort=False):
+        prod, grid = g[g["strategy"] == "prod"], g[g["strategy"] != "prod"]
+        rows.append({
+            "valid_end": ve, "arm": arm, "calib": cal, "brier": g["brier"].mean(), "logloss": g["logloss"].mean(),
+            "rr_prod": 100 * prod["payout"].sum() / max(prod["bet_amount"].sum(), 1),
+            "bets_prod": prod["total_bets"].mean(),
+            "rr_grid": 100 * grid["payout"].sum() / max(grid["bet_amount"].sum(), 1),
+            "bets_grid": grid["total_bets"].mean(),
+            "d_prod_vs_base": prod["d_vs_base"].mean(), "d_grid_vs_base": grid["d_vs_base"].mean(),
+            "d_grid_se": grid.groupby("seed")["d_vs_base"].mean().std(ddof=1) / np.sqrt(grid["seed"].nunique()),
+        })
+    return pd.DataFrame(rows)
+
+
+def run_summary(out: Path) -> None:
+    ab = pd.concat([pd.read_csv(f).assign(valid_end=f.stem.removeprefix("ab_")) for f in sorted(out.glob("ab_*.csv"))])
+    cols = ["ndcg@5", "recall@5", "ndcg@3", "auc", "best_iter"]
+    m = ab.groupby(["valid_end", "arm"], sort=False)[cols].mean()
+    base = m.xs("base", level="arm")
+    d = m[cols[:4]] - base[cols[:4]].reindex(m.index.get_level_values(0)).values
+    acc = m.join(d.add_prefix("d_")).reset_index()
+    acc["ndcg@5_sd"] = ab.groupby(["valid_end", "arm"], sort=False)["ndcg@5"].std().values
+    acc.round(5).to_csv(out / "ab_summary.csv", index=False)
+    print(acc.groupby("arm", sort=False)[[f"d_{c}" for c in cols[:4]]].mean().round(4).to_string())
+    if (out / "backtest.csv").exists():
+        bs = summarize_backtest(pd.read_csv(out / "backtest.csv"))
+        bs.round(4).to_csv(out / "backtest_summary.csv", index=False)
+        print(bs.round(3).to_string())
+        print(bs.groupby(["arm", "calib"], sort=False)[
+            ["brier", "rr_prod", "rr_grid", "d_prod_vs_base", "d_grid_vs_base"]].mean().round(3).to_string())
+
+
 def main() -> None:
     cmd = sys.argv[1]
     if cmd == "fetch":
@@ -506,6 +550,8 @@ def main() -> None:
         run_ab(sys.argv[2], Path(sys.argv[3]), sys.argv[4:])
     elif cmd == "backtest":
         run_backtest(Path(sys.argv[2]), sys.argv[3:] or VALID_ENDS, int(os.environ.get("WORKERS", "8")))
+    elif cmd == "summary":
+        run_summary(Path(sys.argv[2]))
     else:
         raise SystemExit(__doc__)
 
