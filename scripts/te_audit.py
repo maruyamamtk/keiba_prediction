@@ -11,7 +11,7 @@ usage:
   .venv/bin/python scripts/te_audit.py levels <出力フォルダ>
   # 5. 平滑化・水準統合を変えた案の置換列（派生列込み）を作る
   .venv/bin/python scripts/te_audit.py arms <training_data.parquet> <出力フォルダ>
-  # 6. A/B（案の置換列を training_data に上書きして学習）
+  # 6. A/B（案の置換列を training_data に上書きして学習。base も作り直した値、cache はキャッシュのまま）
   MODEL_META=<meta.json> VALID_END=YYYY-MM-DD SEEDS=1,2,3,4,5,6 \
     .venv/bin/python scripts/te_audit.py ab <training_data.parquet> <出力フォルダ> <案> [<案> ...]
 
@@ -548,7 +548,11 @@ def run_arms(td_path: str, out: Path, arms: list[str]) -> None:
 
 
 def run_ab(td_path: str, out: Path, arms: list[str]) -> None:
-    """案ごとに training_data の TE 列を置換列で上書きし、本番パラメータ固定・シードごとに学習・評価する。"""
+    """案ごとに training_data の TE 列を置換列で上書きし、本番パラメータ固定・シードごとに学習・評価する。
+
+    base を含むすべての案を arm_<案>.parquet（Python で作り直した値）で上書きするので、案どうしの差は TE の作り方の違いだけになる。
+    cache はキャッシュの値のまま（作り直した値との違いの確認用）。
+    """
     from src.models.lgbm_ranker_multi import LGBMRankerMulti, LGBMRankerMultiConfig
     from src.models.train import (
         evaluate_predictions, load_config, prepare_features_multi_label, split_train_valid_predict,
@@ -561,7 +565,7 @@ def run_ab(td_path: str, out: Path, arms: list[str]) -> None:
     rows = []
     for arm in arms:
         df = pd.read_parquet(td_path)
-        if arm != "base":
+        if arm != "cache":  # cache: training_data のキャッシュのまま（base も作り直した値で上書きして条件を揃える）
             rep = pd.read_parquet(out / f"arm_{arm}.parquet")
             if not (rep["race_id"].values == df["race_id"].values).all() or \
                     not (rep["horse_number"].values == df["horse_number"].values).all():
@@ -601,6 +605,47 @@ def run_ab(td_path: str, out: Path, arms: list[str]) -> None:
     print(res.groupby("arm", sort=False)[["ndcg@5", "recall@5", "auc", "best_iter"]].mean().round(5).to_string())
 
 
+def summarize_ab(out: Path) -> pd.DataFrame:
+    """ab_te_<予測日>.csv を集めて、案ごと・指標ごとの対 base の差（同じシードどうし）を期間別・3期間平均で出す。"""
+    frames = []
+    for f in sorted(out.glob("ab_te_*.csv")):
+        d = pd.read_csv(f)
+        d["period"] = f.stem.removeprefix("ab_te_")
+        frames.append(d)
+    d = pd.concat(frames)
+    base = d[d.arm == "base"].set_index(["period", "seed"])
+    rows = []
+    for arm in [a for a in d.arm.unique() if a != "base"]:
+        a = d[d.arm == arm].set_index(["period", "seed"])
+        for k in ("ndcg@5", "auc", "recall@5"):
+            diff = (a[k] - base[k]).dropna()
+            per = diff.groupby("period").mean()
+            rows.append({"arm": arm, "metric": k, **per.round(5).to_dict(), "mean": round(float(diff.mean()), 5),
+                         "wins": f"{int((diff > 0).sum())}/{len(diff)}"})
+    res = pd.DataFrame(rows)
+    res.to_csv(out / "ab_summary.csv", index=False)
+    print(res.to_string())
+    return res
+
+
+def summarize_columns(out: Path) -> pd.DataFrame:
+    """列ごとの要約（te_summary.csv）: 経験ベイズの m・件数10未満の行の割合・件数1以上の較正の傾き（行数で加重）・突合の一致率。"""
+    lev = pd.read_csv(out / "levels.csv")
+    lev["left"] = lev.n_bin.str.extract(r"\[([\d.]+),")[0].astype(float)
+    small = lev[lev.left < 10].groupby("column").share.sum().rename("share_n_lt10")
+    w = lev[(lev.left >= 1) & lev.slope.notna()]
+    slope = w.groupby("column").apply(lambda d: np.average(d.slope, weights=d.rows), include_groups=False)
+    s = pd.read_csv(out / "eb_m.csv").set_index("column").join(small).join(slope.rename("slope_w"))
+    rep = out / "reproduce.csv"
+    if rep.exists():
+        s = s.join(pd.read_csv(rep).set_index("column")[["asof", "incl_today"]])
+    cols = ["family", "m_sql", "mask", "levels", "median_n", "share_n_lt10", "slope_w", "m_global", "m_parent",
+            "asof", "incl_today"]
+    s = s[[c for c in cols if c in s.columns]]
+    s.to_csv(out / "te_summary.csv")
+    return s
+
+
 def main() -> None:
     cmd = sys.argv[1]
     if cmd == "inventory":
@@ -614,12 +659,14 @@ def main() -> None:
     elif cmd == "levels":
         run_levels(Path(sys.argv[2]))
         plot_levels(Path(sys.argv[2]))
+        summarize_columns(Path(sys.argv[2]))
     elif cmd == "plot":
         plot_levels(Path(sys.argv[2]))
     elif cmd == "arms":
         run_arms(sys.argv[2], Path(sys.argv[3]), sys.argv[4:] or list(ARMS[1:]))
     elif cmd == "ab":
         run_ab(sys.argv[2], Path(sys.argv[3]), sys.argv[4:])
+        summarize_ab(Path(sys.argv[3]))
     else:
         raise SystemExit(__doc__)
 
