@@ -1,0 +1,68 @@
+name,cte,keys,numerator,m,prior,frame,frame_end,line,mask_count,mask_min,prior_mismatch
+jockey_te,temp_jockey_te_pre,jockey_code,is_top3,10.0,g.global_top3_rate,1826,1 preceding,1267,jockey_count,20.0,False
+jockey_course_type_te,temp_jockey_te_pre,"jockey_code,course_type",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1279,jockey_count,20.0,False
+jockey_venue_te,temp_jockey_te_pre,"jockey_code,venue_code",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1291,jockey_count,20.0,False
+jockey_distance_band_te,temp_jockey_te_pre,"jockey_code,distance_band",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1303,jockey_count,20.0,False
+jockey_distance_te,temp_jockey_te_pre,"jockey_code,distance",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1315,jockey_count,20.0,False
+jockey_direction_te,temp_jockey_te_pre,"jockey_code,direction",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1327,jockey_count,20.0,False
+jockey_course_type_venue_te,temp_jockey_te_pre,"jockey_code,course_type,venue_code",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1339,jockey_count,5.0,False
+jockey_course_type_distance_te,temp_jockey_te_pre,"jockey_code,course_type,distance",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1351,jockey_count,5.0,False
+jockey_course_type_distance_venue_te,temp_jockey_te_pre,"jockey_code,course_type,distance,venue_code",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1363,jockey_count,3.0,False
+trainer_te,temp_trainer_te_pre,trainer_code,is_top3,10.0,g.global_top3_rate,1826,1 preceding,1407,trainer_count,20.0,False
+trainer_course_type_te,temp_trainer_te_pre,"trainer_code,course_type",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1419,trainer_count,20.0,False
+trainer_venue_te,temp_trainer_te_pre,"trainer_code,venue_code",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1431,trainer_count,20.0,False
+trainer_distance_band_te,temp_trainer_te_pre,"trainer_code,distance_band",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1443,trainer_count,20.0,False
+trainer_distance_te,temp_trainer_te_pre,"trainer_code,distance",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1455,trainer_count,20.0,False
+trainer_direction_te,temp_trainer_te_pre,"trainer_code,direction",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1467,trainer_count,20.0,False
+trainer_course_type_venue_te,temp_trainer_te_pre,"trainer_code,course_type,venue_code",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1479,trainer_count,5.0,False
+trainer_course_type_distance_te,temp_trainer_te_pre,"trainer_code,course_type,distance",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1491,trainer_count,5.0,False
+trainer_course_type_distance_venue_te,temp_trainer_te_pre,"trainer_code,course_type,distance,venue_code",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1503,trainer_count,3.0,False
+sire_te,temp_sire_te_pre,sire_name,is_top3,10.0,g.global_top3_rate,1826,1 preceding,1546,sire_count,20.0,False
+sire_course_type_te,temp_sire_te_pre,"sire_name,course_type",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1558,sire_count,20.0,False
+sire_venue_te,temp_sire_te_pre,"sire_name,venue_code",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1570,sire_count,20.0,False
+sire_distance_band_te,temp_sire_te_pre,"sire_name,distance_band",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1582,sire_count,20.0,False
+sire_distance_te,temp_sire_te_pre,"sire_name,distance",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1594,sire_count,20.0,False
+sire_direction_te,temp_sire_te_pre,"sire_name,direction",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1606,sire_count,20.0,False
+sire_course_type_venue_te,temp_sire_te_pre,"sire_name,course_type,venue_code",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1618,sire_count,5.0,False
+sire_course_type_distance_te,temp_sire_te_pre,"sire_name,course_type,distance",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1630,sire_count,5.0,False
+sire_course_type_distance_venue_te,temp_sire_te_pre,"sire_name,course_type,distance,venue_code",is_top3,10.0,g.global_top3_rate,1826,1 preceding,1642,sire_count,3.0,False
+sire_age2_te,temp_sire_te_pre,sire_name,case when age_band = '2yo' then is_top3 else null end,10.0,g.global_top3_rate,1826,1 preceding,1725,sire_age2_count,5.0,False
+sire_age3_te,temp_sire_te_pre,sire_name,case when age_band = '3yo' then is_top3 else null end,10.0,g.global_top3_rate,1826,1 preceding,1737,sire_age3_count,5.0,False
+sire_age4_te,temp_sire_te_pre,sire_name,case when age_band = '4yo' then is_top3 else null end,10.0,g.global_top3_rate,1826,1 preceding,1749,sire_age4_count,5.0,False
+sire_age5plus_te,temp_sire_te_pre,sire_name,case when age_band = '5plus' then is_top3 else null end,10.0,g.global_top3_rate,1826,1 preceding,1761,sire_age5plus_count,5.0,False
+mare_te,temp_mare_te_pre,dam_name,is_top3,10.0,g.global_top3_rate,unbounded,1 preceding,1814,mare_count,3.0,False
+mare_course_type_te,temp_mare_te_pre,"dam_name,course_type",is_top3,10.0,g.global_top3_rate,unbounded,1 preceding,1826,mare_count,3.0,False
+mare_venue_te,temp_mare_te_pre,"dam_name,venue_code",is_top3,10.0,g.global_top3_rate,unbounded,1 preceding,1838,mare_count,3.0,False
+mare_distance_band_te,temp_mare_te_pre,"dam_name,distance_band",is_top3,10.0,g.global_top3_rate,unbounded,1 preceding,1850,mare_count,3.0,False
+mare_distance_te,temp_mare_te_pre,"dam_name,distance",is_top3,10.0,g.global_top3_rate,unbounded,1 preceding,1862,mare_count,3.0,False
+mare_direction_te,temp_mare_te_pre,"dam_name,direction",is_top3,10.0,g.global_top3_rate,unbounded,1 preceding,1874,mare_count,3.0,False
+mare_course_type_venue_te,temp_mare_te_pre,"dam_name,course_type,venue_code",is_top3,10.0,g.global_top3_rate,unbounded,1 preceding,1886,mare_count,3.0,False
+mare_course_type_distance_te,temp_mare_te_pre,"dam_name,course_type,distance",is_top3,10.0,g.global_top3_rate,unbounded,1 preceding,1898,mare_count,3.0,False
+mare_course_type_distance_venue_te,temp_mare_te_pre,"dam_name,course_type,distance,venue_code",is_top3,10.0,g.global_top3_rate,unbounded,1 preceding,1910,mare_count,3.0,False
+mare_age2_te,temp_mare_te_pre,dam_name,case when age_band = '2yo' then is_top3 else null end,10.0,g.global_top3_rate,unbounded,1 preceding,1993,mare_age2_count,5.0,False
+mare_age3_te,temp_mare_te_pre,dam_name,case when age_band = '3yo' then is_top3 else null end,10.0,g.global_top3_rate,unbounded,1 preceding,2005,mare_age3_count,5.0,False
+mare_age4_te,temp_mare_te_pre,dam_name,case when age_band = '4yo' then is_top3 else null end,10.0,g.global_top3_rate,unbounded,1 preceding,2017,mare_age4_count,5.0,False
+mare_age5plus_te,temp_mare_te_pre,dam_name,case when age_band = '5plus' then is_top3 else null end,10.0,g.global_top3_rate,unbounded,1 preceding,2029,mare_age5plus_count,5.0,False
+horse_te,temp_horse_te_pre,horse_id,is_top3,10.0,g.global_top3_rate,1826,1 preceding,2090,horse_count,5.0,False
+horse_course_type_te,temp_horse_te_pre,"horse_id,course_type",is_top3,10.0,g.global_top3_rate,1826,1 preceding,2102,horse_count,5.0,False
+horse_venue_te,temp_horse_te_pre,"horse_id,venue_code",is_top3,10.0,g.global_top3_rate,1826,1 preceding,2114,horse_count,5.0,False
+horse_distance_band_te,temp_horse_te_pre,"horse_id,distance_band",is_top3,10.0,g.global_top3_rate,1826,1 preceding,2126,horse_count,5.0,False
+horse_distance_te,temp_horse_te_pre,"horse_id,distance",is_top3,10.0,g.global_top3_rate,1826,1 preceding,2138,horse_count,5.0,False
+horse_direction_te,temp_horse_te_pre,"horse_id,direction",is_top3,10.0,g.global_top3_rate,1826,1 preceding,2150,horse_count,5.0,False
+horse_jockey_te,temp_horse_te_pre,"horse_id,jockey_code",is_top3,10.0,g.global_top3_rate,1826,1 preceding,2162,horse_count,5.0,False
+horse_season_te,temp_horse_te_pre,"horse_id,season",is_top3,10.0,g.global_top3_rate,1826,1 preceding,2174,horse_count,5.0,False
+horse_course_type_venue_te,temp_horse_te_pre,"horse_id,course_type,venue_code",is_top3,10.0,g.global_top3_rate,1826,1 preceding,2186,horse_count,2.0,False
+horse_course_type_distance_te,temp_horse_te_pre,"horse_id,course_type,distance",is_top3,10.0,g.global_top3_rate,1826,1 preceding,2198,horse_count,2.0,False
+horse_course_type_distance_venue_te,temp_horse_te_pre,"horse_id,course_type,distance,venue_code",is_top3,10.0,g.global_top3_rate,1826,1 preceding,2210,horse_count,2.0,False
+horse_distance_change_te,temp_horse_te_pre,"horse_id,distance_change_type",is_top3,10.0,g.global_top3_rate,1826,1 preceding,2222,horse_count,5.0,False
+horse_weight_carried_change_te,temp_horse_te_pre,"horse_id,weight_carried_change_type",is_top3,10.0,g.global_top3_rate,1826,1 preceding,2234,horse_count,5.0,False
+distance_band_top3_finish_rate,temp_horse_distance_band_te,"horse_id,distance_band",is_top3,10.0,g.global_top3_rate,1826,1 preceding,2372,,,False
+distance_band_top1_finish_rate,temp_horse_distance_band_te,"horse_id,distance_band",is_top1,10.0,g.global_top3_rate,1826,1 preceding,2385,,,True
+distance_band_rate_diff,temp_horse_distance_band_te,"horse_id,distance_band",is_top3,10.0,g.global_top3_rate,1826,1 preceding,2398,,,False
+distance_top3_finish_rate,temp_horse_distance_te,"horse_id,distance",is_top3,10.0,g.global_top3_rate,1826,1 preceding,2440,,,False
+distance_top1_finish_rate,temp_horse_distance_te,"horse_id,distance",is_top1,10.0,g.global_top3_rate,1826,1 preceding,2453,,,True
+distance_rate_diff,temp_horse_distance_te,"horse_id,distance",is_top3,10.0,g.global_top3_rate,1826,1 preceding,2466,,,False
+jockey_horse_combo_te_raw,temp_jockey_horse_combo_te_pre,"jockey_code,horse_id",is_top3,5.0,g.global_top3_rate,1826,1 preceding,2514,combo_count,3.0,False
+jockey_te,temp_jockey_change,b.jockey_code,b.is_top3,10.0,g.global_top3_rate,1826,1 preceding,2561,jockey_count,20.0,False
+gate_style_course_te,temp_gate_style_te_pre,"venue_code,distance,course_type,gate_style_group",is_top3,10.0,g.global_top3_rate,1826,1 preceding,2915,gs_course_count,10.0,False
+trainer_first_blinker_te_raw,temp_blinker_history,trainer_code,"if(blinker_code = 1, is_top3, 0)",10.0,g.global_top3_rate,1826,1 preceding,3014,trainer_first_blinker_count,5.0,False
