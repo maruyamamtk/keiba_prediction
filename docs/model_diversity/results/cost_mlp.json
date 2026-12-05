@@ -1,0 +1,14 @@
+{
+ "model": "mlp",
+ "valid_end": "2026-11-29",
+ "train_rows": 437903,
+ "iters": 6,
+ "fit_sec": 16.9,
+ "peak_rss_start_mb": 220,
+ "peak_rss_after_data_mb": 6792,
+ "peak_rss_after_fit_mb": 6792,
+ "fit_extra_mb": 0,
+ "model_mb": 2.07,
+ "day_rows": 302,
+ "predict_day_sec": 0.021
+}

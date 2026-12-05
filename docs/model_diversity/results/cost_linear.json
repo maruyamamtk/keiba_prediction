@@ -1,0 +1,14 @@
+{
+ "model": "linear",
+ "valid_end": "2026-11-29",
+ "train_rows": 437903,
+ "iters": 77,
+ "fit_sec": 15.6,
+ "peak_rss_start_mb": 219,
+ "peak_rss_after_data_mb": 6561,
+ "peak_rss_after_fit_mb": 6588,
+ "fit_extra_mb": 27,
+ "model_mb": 0.01,
+ "day_rows": 302,
+ "predict_day_sec": 0.023
+}

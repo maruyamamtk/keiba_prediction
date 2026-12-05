@@ -1,0 +1,14 @@
+{
+ "model": "lgbm",
+ "valid_end": "2026-11-29",
+ "train_rows": 437903,
+ "iters": 370,
+ "fit_sec": 40.9,
+ "peak_rss_start_mb": 220,
+ "peak_rss_after_data_mb": 6780,
+ "peak_rss_after_fit_mb": 6857,
+ "fit_extra_mb": 77,
+ "model_mb": 0.92,
+ "day_rows": 302,
+ "predict_day_sec": 0.006
+}
