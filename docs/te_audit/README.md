@@ -21,7 +21,7 @@
    LightGBM は、TE とその件数・上位の水準との差を組み合わせて、ノイズを自分で割り引いていると考えられる（#490 の「効かない列は害がない」と同じ）
 5. 別件で見つかった問題（どちらも重要度は低く、精度への影響は小さい）
    - **馬の距離帯別・距離別の1着率**（`distance_band_top1_finish_rate` / `distance_top1_finish_rate`）が、事前分布に3着内率 `g.global_top3_rate`（約0.22）を使っている。
-     1着率の全体平均は約0.07なので、出走の少ない馬ほど1着率が高く出る。gain は 644列中 286位・468位 → #502 で直す
+     1着率の全体平均は約0.07なので、出走の少ない馬ほど1着率が高く出る。gain は 644列中 286位・468位 → #502 で A/B したが、直すと精度がわずかに下がるので**直さない**（§8）
    - 全体平均 g が実行日（`current_date()`）基準なので、学習の行にも「その行より後」のデータを含む平均が入る。
      値は 0.21〜0.22 でほとんど動かず、m=10 では TE に 0.001 未満しか効かないため、対応しない
    - **いまの `features.training_data` は #478 の horse_master バックフィル前に作られている**（バックフィルの反映は次回 retrain）。
@@ -113,7 +113,7 @@ SQL（`feature_query_raw.sql`）の `safe_divide(sum(...) + m * prior, count(*) 
 
 ## 6. 次の方針
 - TE の平滑化・水準統合はこれ以上いじらない。条件別 TE はノイズが多いが、モデルは害を受けていない
-- 1着率の事前分布の誤りは #502 で直す（SQL の修正は再学習とセット）
+- 1着率の事前分布の誤りは #502 で A/B し、直さないことにした（§8）
 - 改善は新しい情報の追加（#492・#494）を優先する
 
 ## 7. ファイル
@@ -137,3 +137,34 @@ for ve in 2025-11-29 2026-05-29 2026-11-29; do
   VALID_END=$ve SEEDS=1,2,3,4,5,6 .venv/bin/python scripts/te_audit.py ab $TD $OUT base m30 m_eb hier merge
 done   # 全体で約1時間半
 ```
+
+## 8. 距離帯別・距離別の1着率の事前分布（Issue #502・2026-12-05）
+`distance_band_top1_finish_rate` / `distance_top1_finish_rate` を、全体の3着内率 g3（0.2200）ではなく全体の1着率 g1（0.0734）に縮める案（`top1`）を A/B した。
+
+**結論: 直さない（SQL はいまのまま）。** 3期間平均で NDCG@5 −0.0010・AUC −0.0004・Recall@5 −0.0013。AUC は18回中3回しか base を上回らない。
+受け入れ条件の「精度が下がらないこと」を満たさない。SQL には事前分布が意図的に g3 のままであるとコメントを残した。
+
+| 予測日 | NDCG@5 base | NDCG@5 top1 | 差 | AUC 差 | NDCG@5 で上回ったシード |
+|---|---|---|---|---|---|
+| 2025-11-29 | 0.66786 | 0.66810 | +0.0002 | −0.0003 | 3/6 |
+| 2026-05-29 | 0.66727 | 0.66685 | −0.0004 | −0.0004 | 3/6（1つは同値） |
+| 2026-11-29 | 0.65095 | 0.64820 | −0.0028 | −0.0007 | 2/6 |
+| 3期間平均 | | | −0.0010 | −0.0004 | 8/18 |
+
+- 方法: 2列だけを置換する。元データは SQL の `temp_horse_distance_base` と `temp_global_mean_te` を BigQuery でそのまま実行して取る（前日までの件数・1着数）。
+  `(s + 10·prior) / (n + 10)` を作り、`coalesce(x, レース内の中央値, 0)` で補完する。base も同じコードで作り直した値で上書きする（§2 と同じ）。
+  作り直した base は training_data のキャッシュ（2026-12-05 取得）と 99.997% の行で一致する（差 1e-4 未満）
+- 列の平均: 距離帯別 0.194 → 0.085、距離別 0.203 → 0.083
+- 2026-11-29 の差は、top1 側で早期終了の早いシード（75・124ラウンド）の値が低いことも効いている。それを除いても base を上回らない。
+  いまの値は「その距離帯・距離の出走が少ないほど高い」ので、出走数の情報も一緒に持っている。それが外れて少し悪くなったと考えられるが、差はシード間 SD（0.0008〜0.0023）と同じくらいで、はっきりした差ではない
+- 再実行（全体で約40分）:
+  ```bash
+  OUT=~/.cache/keiba_prediction/issue502; TD=<training_data.parquet>
+  .venv/bin/python scripts/top1_prior_ab.py fetch $OUT <project_id>
+  .venv/bin/python scripts/top1_prior_ab.py arms $TD $OUT
+  export MODEL_META=<lgbm_ranker_multi_20260927.meta.json>
+  for ve in 2025-11-29 2026-05-29 2026-11-29; do
+    VALID_END=$ve SEEDS=1,2,3,4,5,6 .venv/bin/python scripts/top1_prior_ab.py ab $TD $OUT base top1
+  done
+  ```
+- ファイル: `scripts/top1_prior_ab.py`、`results/issue502_ab_te_<予測日>.csv`・`issue502_ab_summary.csv`（シードごとの結果と集計）、`results/issue502_arms_meta.json`（g3・g1・一致率・列の平均）

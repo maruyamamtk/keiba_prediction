@@ -1,0 +1,13 @@
+{
+ "global_top3_rate": 0.2200149352522874,
+ "global_top1_rate": 0.07336942685969366,
+ "dup_keys_in_counts": 0,
+ "base:distance_band_top1_finish_rate:mean": 0.19398,
+ "base:distance_band_top1_finish_rate:match_1e-4": 0.99997,
+ "base:distance_top1_finish_rate:mean": 0.20345,
+ "base:distance_top1_finish_rate:match_1e-4": 0.99997,
+ "top1:distance_band_top1_finish_rate:mean": 0.08466,
+ "top1:distance_top1_finish_rate:mean": 0.08278,
+ "cache:distance_band_top1_finish_rate:mean": 0.194,
+ "cache:distance_top1_finish_rate:mean": 0.20347
+}
