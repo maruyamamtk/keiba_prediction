@@ -2381,7 +2381,7 @@ with temp_race_horse_count as (
         range between 1826 preceding and 1 preceding
       ), 0) + 10
     ) as distance_band_top3_finish_rate
-    -- 距離帯別1着率
+    -- 距離帯別1着率（事前分布は3着内率 g3 のまま。1着率 g1 に替える案は A/B で精度が下がり不採用: Issue #502）
     ,safe_divide(
       coalesce(sum(is_top1) over (
         partition by horse_id, distance_band
@@ -2449,7 +2449,7 @@ with temp_race_horse_count as (
         range between 1826 preceding and 1 preceding
       ), 0) + 10
     ) as distance_top3_finish_rate
-    -- 距離別1着率
+    -- 距離別1着率（事前分布は3着内率 g3 のまま。1着率 g1 に替える案は A/B で精度が下がり不採用: Issue #502）
     ,safe_divide(
       coalesce(sum(is_top1) over (
         partition by horse_id, distance
