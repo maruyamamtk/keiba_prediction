@@ -1,0 +1,5 @@
+comment,texts,rows,rate_sd_between_texts,rate_min,rate_max
+paddock,1139,115626,0.0798,0.0,0.515
+legs,467,151757,0.0327,0.0,0.447
+flow,263,38876,0.0834,0.022,0.355
+race,116,7703,0.1408,0.0,0.424
