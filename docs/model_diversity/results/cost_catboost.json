@@ -1,0 +1,14 @@
+{
+ "model": "catboost",
+ "valid_end": "2026-11-29",
+ "train_rows": 437903,
+ "iters": 905,
+ "fit_sec": 246.4,
+ "peak_rss_start_mb": 221,
+ "peak_rss_after_data_mb": 6492,
+ "peak_rss_after_fit_mb": 6492,
+ "fit_extra_mb": 0,
+ "model_mb": 1.1,
+ "day_rows": 302,
+ "predict_day_sec": 0.017
+}
