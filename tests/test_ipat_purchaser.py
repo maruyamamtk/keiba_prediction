@@ -1190,7 +1190,7 @@ class TestRealtimeScraping:
                 return_value=target_races,
             ),
             patch(
-                "src.automation.data.netkeiba_scraper.scrape_odds_for_race",
+                "src.automation.data.jra_odds_scraper.scrape_odds_for_race",
                 side_effect=scrape_mock,
             ),
             patch(
@@ -1249,7 +1249,7 @@ class TestRealtimeScraping:
                 return_value=[],
             ),
             patch(
-                "src.automation.data.netkeiba_scraper.scrape_odds_for_race",
+                "src.automation.data.jra_odds_scraper.scrape_odds_for_race",
                 side_effect=scrape_side_effect,
             ),
         ):
@@ -1315,7 +1315,7 @@ class TestRealtimeScraping:
                 return_value=target_races,
             ),
             patch(
-                "src.automation.data.netkeiba_scraper.scrape_odds_for_race",
+                "src.automation.data.jra_odds_scraper.scrape_odds_for_race",
                 return_value=True,
             ),
             patch(
@@ -1381,7 +1381,7 @@ class TestRealtimeScraping:
                 return_value=target_races,
             ),
             patch(
-                "src.automation.data.netkeiba_scraper.scrape_odds_for_race",
+                "src.automation.data.jra_odds_scraper.scrape_odds_for_race",
                 return_value=True,
             ),
             patch(
@@ -1498,7 +1498,7 @@ class TestNoLineNotificationOnSkip:
                 return_value=target_races,
             ),
             patch(
-                "src.automation.data.netkeiba_scraper.scrape_odds_for_race",
+                "src.automation.data.jra_odds_scraper.scrape_odds_for_race",
                 return_value=True,
             ),
             patch(
@@ -1567,7 +1567,7 @@ class TestProductionPurchaseFlow:
             "src.automation.data.ipat_purchaser.fetch_target_races": MagicMock(
                 return_value=[target_race]
             ),
-            "src.automation.data.netkeiba_scraper.scrape_odds_for_race": MagicMock(return_value=True),
+            "src.automation.data.jra_odds_scraper.scrape_odds_for_race": MagicMock(return_value=True),
             "src.automation.api.app._refresh_investment_decisions_for_race": MagicMock(return_value=True),
             "src.automation.data.ipat_purchaser.fetch_daily_spent_amount": MagicMock(return_value=0),
             "src.automation.data.ipat_purchaser.save_purchase_record": MagicMock(),
@@ -1914,7 +1914,7 @@ class TestProductionPurchaseFlow:
                 MagicMock(return_value=[race_a, race_b]),
             ),
             patch(
-                "src.automation.data.netkeiba_scraper.scrape_odds_for_race",
+                "src.automation.data.jra_odds_scraper.scrape_odds_for_race",
                 MagicMock(return_value=True),
             ),
             patch(
@@ -2075,7 +2075,7 @@ class TestProductionPurchaseFlow:
                 MagicMock(return_value=[race_a, race_b]),
             ),
             patch(
-                "src.automation.data.netkeiba_scraper.scrape_odds_for_race",
+                "src.automation.data.jra_odds_scraper.scrape_odds_for_race",
                 MagicMock(return_value=True),
             ),
             patch(
@@ -2211,7 +2211,7 @@ class TestProductionPurchaseFlow:
                 MagicMock(return_value=[race_a, race_b]),
             ),
             patch(
-                "src.automation.data.netkeiba_scraper.scrape_odds_for_race",
+                "src.automation.data.jra_odds_scraper.scrape_odds_for_race",
                 MagicMock(return_value=True),
             ),
             patch(
@@ -2275,7 +2275,7 @@ class TestProductionPurchaseFlow:
                 MagicMock(return_value=[race_a, race_b]),
             ),
             patch(
-                "src.automation.data.netkeiba_scraper.scrape_odds_for_race",
+                "src.automation.data.jra_odds_scraper.scrape_odds_for_race",
                 MagicMock(return_value=True),
             ),
             patch(
@@ -2350,7 +2350,7 @@ class TestProductionPurchaseFlow:
                 MagicMock(return_value=[race_a, race_b]),
             ),
             patch(
-                "src.automation.data.netkeiba_scraper.scrape_odds_for_race",
+                "src.automation.data.jra_odds_scraper.scrape_odds_for_race",
                 MagicMock(return_value=True),
             ),
             patch(
@@ -2509,7 +2509,7 @@ class TestProductionPurchaseFlow:
                 MagicMock(return_value=[race_a, race_b]),
             ),
             patch(
-                "src.automation.data.netkeiba_scraper.scrape_odds_for_race",
+                "src.automation.data.jra_odds_scraper.scrape_odds_for_race",
                 MagicMock(return_value=True),
             ),
             patch(
@@ -2596,7 +2596,7 @@ class TestProductionPurchaseFlow:
                 MagicMock(return_value=[race_a, race_b]),
             ),
             patch(
-                "src.automation.data.netkeiba_scraper.scrape_odds_for_race",
+                "src.automation.data.jra_odds_scraper.scrape_odds_for_race",
                 MagicMock(return_value=True),
             ),
             patch(
@@ -2682,7 +2682,7 @@ class TestProductionPurchaseFlow:
                 MagicMock(return_value=[race_a, race_b]),
             ),
             patch(
-                "src.automation.data.netkeiba_scraper.scrape_odds_for_race",
+                "src.automation.data.jra_odds_scraper.scrape_odds_for_race",
                 MagicMock(return_value=True),
             ),
             patch(

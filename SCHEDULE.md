@@ -11,7 +11,7 @@
 | `daily-data-pipeline` | 毎日 AM 6:00 | `0 6 * * *` | `POST /api/v1/load/daily` | JRDBデータロード |
 | `te-daily-batch` | 毎日 AM 7:45 | `45 7 * * *` | `POST /api/v1/features/te-daily` | entity_te_daily 計算・追記（予測高速化） |
 | `race-day-predict` | 毎日 AM 8:00 | `0 8 * * *` | `POST /api/v1/predict/daily` | レース予測・BQ/GCS保存 |
-| `race-day-odds-scrape` | 毎日 AM 8:15 | `15 8 * * *` | `POST /api/v1/odds/scrape` | netkeibaオッズ取得 |
+| `race-day-odds-scrape` | 毎日 AM 8:15 | `15 8 * * *` | `POST /api/v1/odds/scrape` | JRA公式オッズ取得 |
 | `race-day-strategy` | 毎日 AM 8:30 | `30 8 * * *` | `POST /api/v1/strategy/daily` | 投資戦略策定（dry_run=true） |
 | `race-day-purchase` | 土日 8:00〜17:00 5分おき（10〜6月） | `*/5 8-17 * 1-6,10-12 6,0` | `POST /api/v1/purchase/daily` | 発走直前IPAT自動馬券購入 |
 | `race-day-purchase-summer` | 土日 8:00〜19:00 5分おき（7〜9月・夏競馬ナイター対応） | `*/5 8-19 * 7-9 6,0` | `POST /api/v1/purchase/daily` | 発走直前IPAT自動馬券購入（夏場延長） |
@@ -73,13 +73,13 @@
 
 **スケジュール**: 毎日 AM 8:15 JST
 
-**概要**: netkeibaから当日全レースの単勝・複勝オッズ、および組み合わせ馬券オッズをスクレイプしてBigQueryに保存します。
+**概要**: JRA公式サイトから当日全レースの単勝・複勝オッズ、および組み合わせ馬券オッズ（馬連・ワイド）を取得してBigQueryに保存します（Issue #505 で netkeiba から切替。netkeiba は 2026-12-05 からヘッドレスChromiumに403を返すようになったため）。
 
 **処理フロー**:
-1. `raw.race_info` から当日レースのrace_idリストを取得
-2. Playwright (Chromium) で各レースのnetkeibaオッズページを取得
+1. JRA公式のオッズ開催選択ページ → 当日の各開催場ページとたどり、各レースのページ（cname）を取得（cnameからJRDB race_idに直接変換）
+2. 素のHTTP POSTで各レースの単複オッズページを取得（Playwright不要）
 3. 単複オッズを `predictions.daily_odds` にUPSERT保存（キー: `race_id + horse_number`）
-4. `include_combo=true` により組み合わせ馬券（馬連・ワイド・馬単・三連複）を `predictions.daily_odds_combo` にUPSERT保存
+4. `include_combo=true` により組み合わせ馬券（馬連・ワイド。ワイドは下限値）を `predictions.daily_odds_combo` にUPSERT保存
 
 **リクエストボディ**: `{"include_combo": true}`
 
@@ -178,7 +178,7 @@ launchctl list | grep com.keiba.monthly-retrain      # 登録確認
 
 **夏競馬対応（2026-07-25追加）**: 夏場（7〜9月）は暑さを避けるためナイター開催が組まれ、最終レースの発走が19:00頃まで続く。通常スケジュール（〜17:55）のままでは19:00頃発走のレースを取りこぼすため、7〜9月のみ稼働する `race-day-purchase-summer`（〜19:55）を別ジョブとして追加した。処理ロジック・エンドポイントは `race-day-purchase` と完全に同一で、cron式の月フィールド（`1-6,10-12` と `7-9`）のみが異なる。
 
-**概要**: 5分おきに起動し、現在時刻の2〜7分後に発走するレースが存在する場合に以下を実行します。netkeibaで最新オッズをスクレイピングして `daily_odds` を上書きし、投資戦略を再計算して `investment_decisions` を更新した上で、JRA IPAT SP版（`https://www.ipat.jra.go.jp/sp/`）で馬券を自動購入します。
+**概要**: 5分おきに起動し、現在時刻の2〜7分後に発走するレースが存在する場合に以下を実行します。JRA公式から最新オッズを取得して `daily_odds` を上書きし、投資戦略を再計算して `investment_decisions` を更新した上で、JRA IPAT SP版（`https://www.ipat.jra.go.jp/sp/`）で馬券を自動購入します。
 
 **対応馬券種**: 単勝・複勝・馬連・ワイド・馬単・三連複
 
@@ -191,7 +191,7 @@ launchctl list | grep com.keiba.monthly-retrain      # 登録確認
      既に購入成功済み／要確認（need_confirmation）／処理中（in_progress。下記参照）のレースは
      `has_purchase_lock()` で除外し二重購入を防ぐ（読み取り専用の事前チェック。Issue #435）。
    - 対象レースが0件の場合はそのまま終了（skipped）
-3. 対象レースの最新オッズを netkeiba からリアルタイムスクレイピング → `predictions.daily_odds` に上書き保存
+3. 対象レースの最新オッズを JRA公式からリアルタイム取得 → `predictions.daily_odds` に上書き保存
    - 失敗時はフォールバック（既存の `daily_odds` を使用）
 4. [dry_run=false] 対象レースごとに、既に処理済み・処理中でなく、
    `_refresh_investment_decisions_for_race()` で最新オッズを反映した上で
@@ -244,7 +244,7 @@ launchctl list | grep com.keiba.monthly-retrain      # 登録確認
 
 | 処理 | `dry_run=true` | `dry_run=false` |
 |------|---------------|----------------|
-| netkeibaスクレイピング（daily_odds更新） | 実行 | 実行 |
+| JRA公式オッズ取得（daily_odds更新） | 実行 | 実行 |
 | investment_decisions 再計算・上書き保存 | 実行 | 実行 |
 | IPATログイン | スキップ | 実行 |
 | 馬券購入 | スキップ | 実行 |
@@ -412,7 +412,7 @@ python3 -m src.models.predict --project-id <PROJECT_ID> \
 
 ### オッズ取得が失敗した場合
 
-netkeibaのHTMLDOM変更やPlaywrightの問題が原因の可能性があります。
+JRA公式サイトのHTML変更（`table.tanpuku` / `td.num` / `td.odds_tan` / `td.odds_fuku`、cname形式）が原因の可能性があります。ログの `JRAレース一覧取得: N レース` が0なら cname の正規表現、レース数はあるのに単複が空ならテーブル構造を確認してください（`src/automation/data/jra_odds_scraper.py`）。
 
 1. 手動でジョブ再実行:
 

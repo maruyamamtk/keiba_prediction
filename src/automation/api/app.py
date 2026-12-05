@@ -1025,10 +1025,10 @@ class StrategyDailyResponse(BaseModel):
 @app.post("/api/v1/odds/scrape", response_model=OddsScrapeResponse)
 async def scrape_odds(request: OddsScrapeRequest, background_tasks: BackgroundTasks):
     """
-    netkeibaから当日レースの単勝・複勝オッズをスクレイピングしてBigQueryに保存する
+    JRA公式サイトから当日レースの単勝・複勝オッズをスクレイピングしてBigQueryに保存する
 
     処理フロー:
-    1. netkeibaのレース一覧ページから当日のレース情報を取得
+    1. JRA公式のオッズ開催選択ページから当日のレース情報を取得
     2. 各レースの単複オッズを取得
     3. JRDB形式のrace_idに変換
     4. predictions.daily_odds テーブルにUPSERT保存
@@ -1051,7 +1051,7 @@ async def scrape_odds(request: OddsScrapeRequest, background_tasks: BackgroundTa
         raise HTTPException(status_code=500, detail="GCP_PROJECT_IDが未設定です")
 
     try:
-        from src.automation.data.netkeiba_scraper import (
+        from src.automation.data.jra_odds_scraper import (
             save_odds_to_bq,
             scrape_today_combo_odds,
             scrape_today_odds,
@@ -1529,7 +1529,7 @@ async def _purchase_pipeline_async(
       2. 現在時刻の2〜7分後に発走するレースを特定
          （下端はIPAT発売締切に合わせた PURCHASE_CUTOFF_MINUTES_BEFORE_START。Issue #465）
       3. 対象レースが0件なら skipped を返す
-      4. 対象レースのオッズをリアルタイムスクレイピング（netkeiba）
+      4. 対象レースのオッズをリアルタイムスクレイピング（JRA公式・Issue #505）
          失敗時はフォールバック（既存の daily_odds を使用）
       5. [dry_run=False] 各レースについて、ログイン前に「購入する価値があるか」を軽くチェックする
          5a. 既に購入成功済み／要確認（need_confirmation）／処理中（in_progress・並行tick対策）
@@ -1575,7 +1575,7 @@ async def _purchase_pipeline_async(
         PURCHASE_CUTOFF_ERROR_PREFIX,
         PURCHASE_CUTOFF_MINUTES_BEFORE_START,
     )
-    from src.automation.data.netkeiba_scraper import scrape_odds_for_race
+    from src.automation.data.jra_odds_scraper import scrape_odds_for_race
     from src.utils.line_notify import send_notification
 
     def _send_line(msg: str) -> None:

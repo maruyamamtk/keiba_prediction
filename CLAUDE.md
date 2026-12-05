@@ -59,10 +59,11 @@
   - `POST /api/v1/predict/daily`: `model_path` 未指定時はGCSから最新モデルを自動取得
   - `predictions.daily_predictions` テーブルへのUPSERT保存
   - GCS保存（`gs://{project}-keiba-predictions/{date}/predictions.csv`）
-- netkeibaリアルタイムオッズスクレイパー ✅ Issue #131
-  - `POST /api/v1/odds/scrape`: Playwright (Chromium) で当日全レースの単複オッズ取得
+- リアルタイムオッズスクレイパー ✅ Issue #131 → **取得元を JRA公式に切替（Issue #505）**
+  - `POST /api/v1/odds/scrape`: JRA公式（`www.jra.go.jp/JRADB/accessO.html`）から素のHTTPで当日全レースの単複・馬連・ワイドオッズ取得
+  - netkeiba は 2026-12-05 からヘッドレスChromiumに403を返すため本番では不使用（過去オッズ一括取得スクリプト用に `netkeiba_scraper.py` は残置）
   - `predictions.daily_odds` テーブルへのUPSERT保存（race_id + horse_numberキー）
-  - `src/automation/data/netkeiba_scraper.py` に実装
+  - `src/automation/data/jra_odds_scraper.py` に実装（BQ保存関数は `netkeiba_scraper.py` のものを再利用）
 - 通知システム（LINE Messaging API） ✅ 実装済み Issue #25
   - `POST /api/v1/line/webhook`: HMAC-SHA256署名検証 + 「日付 競馬場名 レース番号」形式のメッセージ解析
   - メッセージ1: 予測テーブル（予測順・馬番・馬名・スコア・複勝率・オッズ・期待値）
@@ -205,7 +206,7 @@ GCSモデルは `lgbm_ranker_multi/` プレフィックス配下に保存され�
 
 #### 7.2.1 実行タイミング
 - **当日AM 8:00**: 推論実行 → `predictions.daily_predictions` 保存
-- **当日AM 8:15**: netkeibaオッズ取得 → `predictions.daily_odds` 保存
+- **当日AM 8:15**: JRA公式オッズ取得 → `predictions.daily_odds` 保存
 - **当日AM 8:30**: 投資戦略策定（dry_run=true、BQ保存なし）
 - **土日 8:00〜17:55 の5分おき（10〜6月）/ 8:00〜19:55 の5分おき（7〜9月・夏競馬ナイター対応）**: 発走5分前レースの投資判断を最新オッズで上書き → IPAT購入
 
