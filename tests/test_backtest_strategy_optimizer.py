@@ -636,3 +636,54 @@ class TestRunOptunaSearch:
         results = optimizer.run_optuna_search(n_trials=0, timeout=1)
         assert isinstance(results, list)
         assert len(results) == 0
+
+
+# ---------------------------------------------------------------------------
+# 券種ごとの的中判定（Issue #519）
+# ---------------------------------------------------------------------------
+
+
+class TestHitByBetType:
+    """馬連は1着・2着の2頭のときだけ的中。ワイドは2頭とも3着以内で的中"""
+
+    @staticmethod
+    def _race() -> pd.DataFrame:
+        return pd.DataFrame({
+            "race_id": ["R1"] * 5,
+            "race_date": [datetime.date(2026, 1, 1)] * 5,
+            "horse_id": [f"H{i}" for i in range(1, 6)],
+            "horse_number": [1, 2, 3, 4, 5],
+            "win_place_prob": [0.8, 0.7, 0.6, 0.5, 0.4],
+            "finish_position": [1, 2, 3, 4, 5],
+            "place_odds": [1.5, 2.0, 2.5, 3.0, 4.0],
+        })
+
+    def _simulate(self, monkeypatch, bets: list[dict], payouts: pd.DataFrame | None) -> pd.DataFrame:
+        monkeypatch.setattr(
+            "src.backtest.strategy_optimizer.select_bets_for_race",
+            lambda **kwargs: [dict(b) for b in bets],
+        )
+        opt = StrategyOptimizer(self._race(), payouts, combo_odds_df=None)
+        history, _ = opt._run_simulation()
+        return history.set_index("horse_numbers")
+
+    def test_umaren_first_and_third_is_miss(self, monkeypatch):
+        """1着・3着の馬連は外れ（払戻データにないためオッズ近似で払戻を付けてはいけない）"""
+        bets = [{"bet_type": "umaren", "horse_numbers": [1, 3], "odds": 12.0, "bet_amount": 100}]
+        h = self._simulate(monkeypatch, bets, None)
+        assert not h.loc["[1, 3]", "is_hit"]
+        assert h.loc["[1, 3]", "return_amount"] == 0.0
+
+    def test_umaren_first_and_second_is_hit(self, monkeypatch):
+        payouts = pd.DataFrame({"race_id": ["R1"], "bet_type": ["umaren"], "horse_number_1": [1],
+                                "horse_number_2": [2], "horse_number_3": [None], "payout_amount": [850]})
+        bets = [{"bet_type": "umaren", "horse_numbers": [2, 1], "odds": 9.0, "bet_amount": 100}]
+        h = self._simulate(monkeypatch, bets, payouts)
+        assert h.loc["[2, 1]", "is_hit"]
+        assert h.loc["[2, 1]", "return_amount"] == 850.0
+
+    def test_wide_first_and_third_is_hit(self, monkeypatch):
+        bets = [{"bet_type": "wide", "horse_numbers": [1, 3], "odds": 4.0, "bet_amount": 100}]
+        h = self._simulate(monkeypatch, bets, None)
+        assert h.loc["[1, 3]", "is_hit"]
+        assert h.loc["[1, 3]", "return_amount"] == 400.0
