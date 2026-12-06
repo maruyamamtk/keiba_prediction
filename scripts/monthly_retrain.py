@@ -65,6 +65,7 @@ from src.models.train import (  # noqa: E402
     compute_validation_boundaries,
     load_config,
     train_pipeline,
+    upload_model_to_gcs,
 )
 
 logging.basicConfig(
@@ -230,6 +231,7 @@ def main() -> int:
             f"test_days={TEST_DAYS}, calibration_days={STRATEGY_OPTIMIZE_DAYS})"
         )
         gcs_uri = f"gs://{args.project_id}-keiba-models/lgbm_ranker_multi/{date_str}/lgbm_ranker_multi_{date_str}.txt"
+        model_path = f"models/lgbm_ranker_multi_{date_str}.txt"
         metrics = {"ndcg@5": 0.0, "recall@5": 0.0, "ndcg@3": 0.0, "recall@3": 0.0, "auc": 0.0}
         # dry-runではモデルを学習しないため、train_pipeline内部と全く同じ関数
         # （compute_validation_boundaries）で検証期間・test期間を再現する
@@ -257,11 +259,15 @@ def main() -> int:
             # ここをSTRATEGY_OPTIMIZE_DAYSからずらすと、ステップ4のホールドアウトの実績が
             # キャリブレーションに混入する「一段深いモデル選択リーク」が再発する（Issue #430追加修正）。
             calibration_days=STRATEGY_OPTIMIZE_DAYS,
+            # GCS には品質ゲート①②の合格後（ステップ5の直前）にだけ置く。本番の予測は GCS の最新モデルを
+            # 自動で使うため、学習の時点で置くと、ゲートに落ちても次の開催日から新モデルで予測してしまう
+            skip_gcs_upload=True,
         )
-        gcs_uri = result["gcs_uri"]
+        model_path = result["model_path"]
+        gcs_uri = f"gs://{args.project_id}-keiba-models/lgbm_ranker_multi/{date_str}/lgbm_ranker_multi_{date_str}.txt"
         metrics = result["metrics"]
         training_period = result["training_period"]
-        logger.info(f"学習完了: metrics(test評価)={metrics} gcs_uri={gcs_uri}")
+        logger.info(f"学習完了: metrics(test評価)={metrics} model_path={model_path}（GCS 未アップロード）")
         logger.info(f"検証期間: {training_period['valid_from']} 〜 {training_period['valid_to']}")
         logger.info(
             f"test期間（真に未見データ）: {training_period['test_from']} 〜 "
@@ -279,14 +285,12 @@ def main() -> int:
         if not gate1:
             fail(
                 "品質ゲート①不合格（モデル劣化）→ デプロイ中止",
-                f"{summary}\nモデルはGCSに保存済みだが本番反映しない。"
-                f"戦略が旧モデル前提のまま race-day-predict が新モデルを拾わないよう、"
-                f"必要なら該当GCSフォルダ {date_str} を削除すること。",
+                f"{summary}\nモデルはローカル（{model_path}）にだけ保存し、GCS には置かない（本番は今のモデルのまま）。",
             )
         logger.info(f"品質ゲート①合格: {summary}")
 
-        if not gcs_uri:
-            fail("GCSアップロード未検出", "train_pipeline が gcs_uri を返しませんでした")
+        if not Path(model_path).exists():
+            fail("学習済みモデル未検出", f"train_pipeline の model_path={model_path} がありません")
 
     # --- ステップ3: 戦略再最適化（校正済み確率・prob_weight_r=1.0 固定） ---
     # 最適化期間はステップ2で確保したtest期間の前半（STRATEGY_OPTIMIZE_DAYS日）を使う。
@@ -330,7 +334,7 @@ def main() -> int:
     optimize_cmd = [
         py, "scripts/optimize_strategy.py",
         "--project-id", args.project_id,
-        "--model-path", gcs_uri,
+        "--model-path", model_path,
         "--start-date", optimize_start.isoformat(),
         "--end-date", optimize_end.isoformat(),
         "--n-trials", str(args.n_trials),
@@ -355,7 +359,7 @@ def main() -> int:
         strat = _load_strategy_config()
         _, bt_metrics = run_full_strategy_backtest_pipeline(
             project_id=args.project_id,
-            model_path=gcs_uri,
+            model_path=model_path,
             start_date=holdout_start,
             end_date=holdout_end,
             config=config,
@@ -388,15 +392,33 @@ def main() -> int:
             fail(
                 "品質ゲート②不合格（回収率劣化）→ デプロイ中止",
                 f"OOS回収率={recovery:.1f}% < {args.recovery_min}%（賭け数={total_bets}）\n"
+                f"モデルはローカル（{model_path}）にだけ保存し、GCS には置かない（本番は今のモデルのまま）。\n"
                 f"config/strategy_config.yaml を git で元に戻すこと（git checkout -- config/strategy_config.yaml）。",
             )
         logger.info(f"品質ゲート②合格: 回収率={recovery:.1f}% (≥{args.recovery_min}%)")
 
     # --- ステップ5: デプロイ ---
     if args.skip_deploy:
-        logger.info("[5/5] --skip-deploy 指定のためデプロイをスキップ")
-        notify("✅ 検証完了（デプロイ省略）", f"モデル {date_str} は両ゲート合格。デプロイは手動で実施してください。")
+        logger.info("[5/5] --skip-deploy 指定のためデプロイと GCS へのアップロードをスキップ")
+        notify("✅ 検証完了（デプロイ省略）",
+               f"モデル {date_str} は両ゲート合格。ローカル {model_path} を GCS に置き、デプロイは手動で実施してください。")
         return 0
+
+    logger.info(f"[5/5] モデルを GCS に置く（両ゲート合格後）: {gcs_uri}")
+    if args.dry_run:
+        logger.info(f"[dry-run] upload_model_to_gcs({model_path})")
+    else:
+        uploaded = upload_model_to_gcs(
+            project_id=args.project_id,
+            local_path=model_path,
+            bucket_suffix=config["gcs"]["bucket_suffix"],
+            model_prefix="lgbm_ranker_multi",
+            execution_date=today,
+        )
+        if not uploaded:
+            fail("GCS アップロード失敗 → デプロイ中止", f"model_path={model_path}")
+        gcs_uri = uploaded
+        logger.info(f"GCS アップロード完了: {gcs_uri}")
 
     logger.info("[5/5] Cloud Run デプロイ")
     run_cmd(["bash", "infrastructure/scripts/build_and_push.sh"], args.dry_run)
