@@ -302,6 +302,16 @@ def _download_model_from_gcs(
     return str(local_model)
 
 
+def resolve_model_path(model_path: str, project_id: str) -> str:
+    """gs:// のモデルを meta.json（校正器）ごと一時フォルダへダウンロードし、ローカルパスを返す。
+
+    ローカルパスはそのまま返す。meta.json を落とさずに読むと校正なしの確率になる（Issue #525）。
+    """
+    if not model_path.startswith("gs://"):
+        return model_path
+    return _download_model_from_gcs(project_id, model_path, tempfile.mkdtemp())
+
+
 def _load_model(model_cls: type, project_id: str, path: str, tmp_dir: str):
     """ローカルパスまたは GCS URI からモデルをロードする。"""
     model = model_cls()

@@ -48,6 +48,7 @@ from scripts.run_backtest import (
     _load_strategy_config,
 )
 from src.backtest.strategy_optimizer import StrategyOptimizer
+from src.models.predict import resolve_model_path
 from src.models.train import load_config
 
 load_dotenv()
@@ -67,16 +68,8 @@ def _load_model_and_predict(
     project_id: str,
 ) -> pd.DataFrame:
     """モデルで予測を行い pred_score・win_place_prob・着順を含む DataFrame を返す"""
-    if model_path.startswith("gs://"):
-        import tempfile
-        from google.cloud import storage
-        bucket_name, blob_path = model_path[5:].split("/", 1)
-        local_path = Path(tempfile.mkdtemp()) / Path(blob_path).name
-        storage.Client(project=project_id).bucket(bucket_name).blob(blob_path).download_to_filename(
-            str(local_path)
-        )
-        model_path = str(local_path)
-        logger.info(f"GCSからモデルをダウンロード: {model_path}")
+    # gs:// は meta.json（校正器）ごとダウンロードする。.txt だけだと校正なしの確率になる（Issue #525）
+    model_path = resolve_model_path(model_path, project_id)
 
     config = load_config()
     predictions_df = generate_predictions(

@@ -852,3 +852,36 @@ class TestCheckTrackConditionFreshness:
         ratio, missing = check_track_condition_freshness("test-project", df)
 
         assert "race_1" in missing
+
+
+# ---------------------------------------------------------------------------
+# Issue #525: gs:// のモデルは meta.json（校正器）ごとダウンロードする
+# ---------------------------------------------------------------------------
+
+def test_resolve_model_path_local_is_unchanged():
+    from src.models.predict import resolve_model_path
+
+    assert resolve_model_path("/tmp/model.txt", "proj") == "/tmp/model.txt"
+
+
+def test_resolve_model_path_downloads_meta_json():
+    from unittest.mock import MagicMock, patch
+
+    from src.models.predict import resolve_model_path
+
+    bucket = MagicMock()
+    blobs = {}
+
+    def _blob(name):
+        b = MagicMock()
+        b.exists.return_value = True
+        blobs[name] = b
+        return b
+
+    bucket.blob.side_effect = _blob
+    with patch("src.models.predict.storage.Client") as client:
+        client.return_value.bucket.return_value = bucket
+        local = resolve_model_path("gs://b/lgbm_ranker_multi/20260927/lgbm_ranker_multi_20260927.txt", "proj")
+    assert local.endswith("lgbm_ranker_multi_20260927.txt")
+    assert "lgbm_ranker_multi/20260927/lgbm_ranker_multi_20260927.meta.json" in blobs
+    blobs["lgbm_ranker_multi/20260927/lgbm_ranker_multi_20260927.meta.json"].download_to_filename.assert_called_once()
