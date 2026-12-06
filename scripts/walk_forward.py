@@ -35,6 +35,10 @@ TNS = [3, 4, 5, 6]
 PROD = (1.8826, 0.2472, 4)  # 今の本番の数値（config/strategy_config.yaml）
 ENABLED = ["place", "wide", "umaren"]
 N_BOOT = 2000
+# fixed: 今の本番の数値 / optuna: 今の最適化方法（Optuna で回収率が最大の1回）/ optuna_marginal: Optuna の試行に案 D を当てる
+# marginal: 案 D（グリッド全点のパラメータごとの平均回収率）/ max1・robust: グリッドの1点最大・近傍の中央値（参考）
+METHODS = ("fixed", "optuna", "optuna_marginal", "marginal", "max1", "robust")
+OPTUNA_TRIALS = 500
 
 
 def _sim(opt, er: float, mp: float, tn: int) -> pd.DataFrame:
@@ -114,9 +118,49 @@ def choose(sel: pd.DataFrame, method: str, min_bets: int) -> tuple[float, float,
     elif method == "robust":
         t["smooth"] = _neighbor_median(t)
         r = t[elig].sort_values("smooth", ascending=False).iloc[0]
+    elif method == "marginal":
+        return choose_marginal(t[elig])
+    elif method in ("optuna", "optuna_marginal"):
+        trials = optuna_trials(t, min_bets)
+        if method == "optuna":
+            r = trials.sort_values("value", ascending=False).iloc[0]
+            return float(r["er"]), float(r["mp"]), int(r["top_n"])
+        return choose_marginal(trials[trials["eligible"]].rename(columns={"value": "roi"}))
     else:
         raise ValueError(method)
     return float(r["er"]), float(r["mp"]), int(r["top_n"])
+
+
+def optuna_trials(t: pd.DataFrame, min_bets: int, seed: int = 0) -> pd.DataFrame:
+    """今の最適化方法の再現: Optuna（TPE）でグリッドの値から OPTUNA_TRIALS 回試す。
+    目的関数は回収率。賭け数が下限に届かない点は optimize_strategy と同じく大きく減点する"""
+    import optuna
+
+    optuna.logging.set_verbosity(optuna.logging.WARNING)
+    tab = t.set_index(["er", "mp", "top_n"])
+
+    def objective(trial):
+        key = (trial.suggest_categorical("er", ERS), trial.suggest_categorical("mp", MPS),
+               trial.suggest_categorical("top_n", TNS))
+        if key not in tab.index:
+            return -1000.0
+        row = tab.loc[key]
+        return float(row["roi"]) if row["bets"] >= min_bets else float(row["roi"]) - 1000.0
+
+    study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=seed))
+    study.optimize(objective, n_trials=OPTUNA_TRIALS)
+    rows = [{"er": tr.params["er"], "mp": tr.params["mp"], "top_n": tr.params["top_n"], "value": tr.value,
+             "eligible": tr.value > -500} for tr in study.trials]
+    return pd.DataFrame(rows)
+
+
+def choose_marginal(t: pd.DataFrame) -> tuple[float, float, int]:
+    """案 D: パラメータごとに、その値をとる点の回収率の平均（ほかのパラメータについて平均）を出し、
+    平均が最も高い値をそれぞれ選んで組み合わせる。各パラメータの効果が独立なら、1点の偶然に左右されにくい"""
+    er = t.groupby("er")["roi"].mean().idxmax()
+    mp = t.groupby("mp")["roi"].mean().idxmax()
+    tn = t.groupby("top_n")["roi"].mean().idxmax()
+    return float(er), float(mp), int(tn)
 
 
 def run_wf(out: Path, min_train_months: int, min_bets_per_month: int) -> None:
@@ -125,7 +169,7 @@ def run_wf(out: Path, min_train_months: int, min_bets_per_month: int) -> None:
     months = sorted(races["month"].unique())
     folds, oos = [], []
     for window in ("expanding", "rolling3"):
-        for method in ("fixed", "max1", "robust"):
+        for method in METHODS:
             for k, m in enumerate(months):
                 if k < min_train_months:
                     continue
@@ -163,7 +207,7 @@ def summarize(out: Path, o: pd.DataFrame, races: pd.DataFrame, f: pd.DataFrame) 
             return x["stake"].fillna(0).to_numpy(), x["ret"].fillna(0).to_numpy()
 
         s0, r0 = vec("fixed")
-        for method in ("fixed", "max1", "robust"):
+        for method in METHODS:
             s, r = vec(method)
             with np.errstate(all="ignore"):
                 boot = r[idx].sum(1) / s[idx].sum(1) * 100
