@@ -270,9 +270,12 @@ class StrategyOptimizer:
                 if bet_type == "win":
                     is_hit = finish_map.get(horse_numbers[0], 99) == 1
                 else:
-                    # place / wide / umaren / sanrenpuku: 全馬が3着以内
+                    # 馬連は2頭とも2着以内（1着・2着）。place / wide / sanrenpuku は全馬が3着以内。
+                    # 馬連を3着以内で判定すると、1着・3着の組が的中扱いになり、払戻データに
+                    # ない払戻をオッズ近似で計上してしまう（Issue #519）
+                    max_pos = 2 if bet_type == "umaren" else 3
                     is_hit = all(
-                        1 <= finish_map.get(h, 99) <= 3
+                        1 <= finish_map.get(h, 99) <= max_pos
                         for h in horse_numbers
                     )
 
