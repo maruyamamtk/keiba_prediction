@@ -1,0 +1,25 @@
+expected_return_threshold: 1.6009609817051422
+prob_weight_r: 1.0
+budget_per_race: 2000
+min_bet_amount: 100
+min_prob_threshold: 0.27739674343563514
+top_n: 5
+max_wide_odds: 47.1707548990896
+use_harville: false
+gamma: 1.0
+enabled_bet_types:
+- place
+- wide
+- umaren
+optimization:
+  last_run: '2026-12-06T16:39:36'
+  method: optuna
+  metric: recovery_rate
+  n_trials: 500
+  start_date: '2026-05-02'
+  end_date: '2026-07-30'
+  recovery_rate: 183.05
+  hit_rate: 11.99
+  max_drawdown: 13.59
+  total_bets: 559
+  min_prob_threshold_floor: 0.1
