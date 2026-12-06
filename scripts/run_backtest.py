@@ -44,6 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.backtest.metrics import compute_metrics
 from src.backtest.strategy_optimizer import StrategyOptimizer
+from src.models.predict import resolve_model_path
 from src.models.lgbm_ranker_multi import LGBMRankerMulti
 from src.models.predict import apply_model_calibration
 from src.models.train import (
@@ -734,14 +735,8 @@ def run_full_strategy_backtest_pipeline(
     )
 
     # 2. GCS URI の場合はモデルをローカルにダウンロード
-    local_model_path = model_path
-    if model_path.startswith("gs://"):
-        import tempfile
-        from google.cloud import storage as gcs_storage
-        bucket_name, blob_path = model_path[5:].split("/", 1)
-        local_model_path = str(Path(tempfile.mkdtemp()) / Path(blob_path).name)
-        gcs_storage.Client(project=project_id).bucket(bucket_name).blob(blob_path).download_to_filename(local_model_path)
-        logger.info(f"GCSからモデルをダウンロード: {local_model_path}")
+    # meta.json（校正器）も一緒に落とす。.txt だけだと校正なしの確率になる（Issue #525）
+    local_model_path = resolve_model_path(model_path, project_id)
 
     # 3. 予測生成
     predictions_df = generate_predictions(
