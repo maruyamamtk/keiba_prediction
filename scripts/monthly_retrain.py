@@ -167,6 +167,13 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="実行順とコマンドを表示のみ")
     parser.add_argument("--skip-deploy", action="store_true", help="ゲート②まで検証しデプロイしない")
     parser.add_argument("--n-trials", type=int, default=500, help="戦略最適化のOptuna試行回数")
+    parser.add_argument(
+        "--reoptimize-strategy",
+        action="store_true",
+        help="ステップ3で戦略の数値を Optuna で選び直す（既定は選び直さず、今の strategy_config.yaml のまま"
+             "ホールドアウトで確かめる）。90日の短い期間で毎回選び直すと、約2年の前進型の検証で固定より"
+             "約20〜25pt悪かったため（Issue #532・#533）",
+    )
     parser.add_argument("--auc-min", type=float, default=DEFAULT_AUC_MIN)
     parser.add_argument(
         "--ndcg5-vs-market-min",
@@ -312,7 +319,7 @@ def main() -> int:
 
     prev_strat = _load_strategy_config()
     prev_use_harville = bool(prev_strat.get("use_harville", False))
-    logger.info(
+    (logger.info if args.reoptimize_strategy else logger.debug)(
         f"[3/5] 戦略パラメータ再最適化 optimize_strategy.py "
         f"（期間={optimize_start}〜{optimize_end}, use_harville={prev_use_harville}引き継ぎ）"
     )
@@ -332,7 +339,13 @@ def main() -> int:
     ]
     if prev_use_harville:
         optimize_cmd.append("--use-harville")
-    run_cmd(optimize_cmd, args.dry_run)
+    if args.reoptimize_strategy:
+        run_cmd(optimize_cmd, args.dry_run)
+    else:
+        logger.info(
+            "[3/5] 戦略の数値は選び直さない（--reoptimize-strategy なし）。"
+            "今の config/strategy_config.yaml のままステップ4で確かめる（Issue #533）"
+        )
 
     # --- ステップ4: ホールドアウト検証（test期間の後半・真に未見データでのOOS回収率） ---
     logger.info(f"[4/5] ホールドアウト検証 {holdout_start}〜{holdout_end}")
