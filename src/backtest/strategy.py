@@ -18,6 +18,41 @@ from .combo_probability import (
 
 logger = logging.getLogger(__name__)
 
+# 人気と過小評価の分類を今の買い方に足すオプション（Issue #518）。None なら今の買い目と完全に一致する。
+#   uv_threshold    : 過小評価の判定。logit(モデル複勝率) − logit(複勝オッズ由来の市場複勝率) ≥ この値（#514 の主の定義）
+#   place_require_uv: ① 複勝は過小評価の馬だけ買う
+#   combo_require_uv: ① ワイド・馬連・三連複の組に過小評価の馬を "any"（1頭以上）/ "all"（全頭）含むものだけ買う
+#   er_mult_uv / er_mult_non_uv: ② 過小評価の馬を含む組（複勝はその馬）と、含まない組で期待値の閾値に掛ける係数
+#   prioritize_uv   : ③ ワイド・馬連・三連複の候補（top_n）を、過小評価の馬を優先して選ぶ
+#   race_filter     : ⑤ "need_A"（1〜3番人気に過小評価の馬がいるレースだけ）/ "skip_all_B"（1〜3番人気が全員
+#                     過小評価でないレースは見送る。need_A と同じ）/ "need_A_or_E"（人気馬か7番人気以下に過小評価の馬）
+DEFAULT_ROLE_OPTIONS: dict = {
+    "uv_threshold": 0.25,
+    "place_require_uv": False,
+    "combo_require_uv": None,
+    "er_mult_uv": 1.0,
+    "er_mult_non_uv": 1.0,
+    "prioritize_uv": False,
+    "race_filter": None,
+}
+
+
+def compute_roles(race_df: pd.DataFrame, uv_threshold: float) -> pd.DataFrame:
+    """馬番ごとの過小評価フラグ（uv）・人気順（pop_rank）・分類（role: A〜F）を返す
+
+    市場の複勝率は複勝オッズ（odds 列）の逆数を払戻対象の頭数に正規化したもの。人気順は win_odds 列が
+    全頭そろっていればその順、なければ複勝オッズの順。
+    """
+    from .market_value import classify_roles, place_odds_market_prob, popularity_rank, undervalue_score
+
+    odds = race_df["odds"].to_numpy(dtype=float)
+    mk = place_odds_market_prob(odds)
+    uv = undervalue_score(race_df["win_place_prob"].to_numpy(dtype=float), mk, "logit") >= uv_threshold
+    wo = race_df["win_odds"].to_numpy(dtype=float) if "win_odds" in race_df.columns else None
+    rank = popularity_rank(wo if wo is not None and np.all(wo > 0) else odds)
+    return pd.DataFrame({"horse_number": race_df["horse_number"].astype(int).to_numpy(), "uv": uv,
+                         "pop_rank": rank, "role": classify_roles(rank, uv)})
+
 
 def _allocate_bets(
     selected_bets: list[dict],
@@ -120,6 +155,7 @@ def select_base_bets(
     enabled_bet_types: list[str] | None = None,
     gamma: float = 1.0,
     use_harville: bool = False,
+    role_options: dict | None = None,
 ) -> list[dict]:
     """
     複勝/ワイド/三連複/馬連の候補を選定する（配分前）
@@ -152,12 +188,41 @@ def select_base_bets(
             独立積は複勝圏の椅子が3つしかないという排他性を無視するため理論値からズレるが、
             実バックテストでは的中率・ドローダウンとのトレードオフがあり、本番のデフォルトは
             引き続き独立積（False）としている
+        role_options: 人気と過小評価の分類を足すオプション（Issue #518・DEFAULT_ROLE_OPTIONS を参照）。
+            None（デフォルト）では使わず、今の買い目と完全に一致する
 
     Returns:
         bet dict のリスト（bet_amount は未設定）
     """
     if len(race_df) == 0:
         return []
+
+    ro = None
+    uv_set: set[int] = set()
+    if role_options is not None:
+        ro = {**DEFAULT_ROLE_OPTIONS, **role_options}
+        roles = compute_roles(race_df, ro["uv_threshold"])
+        uv_set = set(roles.loc[roles["uv"], "horse_number"].tolist())
+        present = set(roles["role"])
+        if ro["race_filter"] in ("need_A", "skip_all_B") and "A" not in present:
+            return []
+        if ro["race_filter"] == "need_A_or_E" and not ({"A", "E"} & present):
+            return []
+
+    def _er(horses: list[int]) -> float:
+        """② 過小評価の馬を含むかどうかで期待値の閾値を変える"""
+        if ro is None:
+            return expected_return_threshold
+        mult = ro["er_mult_uv"] if any(h in uv_set for h in horses) else ro["er_mult_non_uv"]
+        return expected_return_threshold * mult
+
+    def _uv_ok(horses: list[int]) -> bool:
+        """① 組に過小評価の馬を含むものだけ残す"""
+        if ro is None or ro["combo_require_uv"] is None:
+            return True
+        if ro["combo_require_uv"] == "all":
+            return all(h in uv_set for h in horses)
+        return any(h in uv_set for h in horses)
 
     enabled = set(enabled_bet_types) if enabled_bet_types is not None else set(ALL_BET_TYPES)
 
@@ -181,7 +246,10 @@ def select_base_bets(
         place_odds = float(row["odds"])
         if prob * N / 18 < min_prob_threshold:
             continue
-        if prob * place_odds > expected_return_threshold:
+        hn = int(row["horse_number"])
+        if ro is not None and ro["place_require_uv"] and hn not in uv_set:
+            continue
+        if prob * place_odds > _er([hn]):
             place_bets.append({
                 "bet_type": "place",
                 "horse_numbers": [int(row["horse_number"])],
@@ -196,6 +264,10 @@ def select_base_bets(
         ]
     else:
         candidates_df = sorted_df
+    if ro is not None and ro["prioritize_uv"]:
+        # ③ 過小評価の馬を先に（同じ群の中は今と同じ選定スコア順）
+        is_uv = candidates_df["horse_number"].astype(int).isin(uv_set)
+        candidates_df = pd.concat([candidates_df[is_uv], candidates_df[~is_uv]])
     top_candidates = candidates_df.head(top_n)
     top_horse_numbers = top_candidates["horse_number"].tolist()
 
@@ -247,7 +319,7 @@ def select_base_bets(
             if max_wide_odds is not None and wide_odds > max_wide_odds:
                 continue
             pair_prob = _pair_probability(use_harville, top_prob_map, q, horse_idx, h1, h2, gamma)
-            if pair_prob * wide_odds > expected_return_threshold:
+            if pair_prob * wide_odds > _er([h1, h2]) and _uv_ok([h1, h2]):
                 pair = tuple(sorted([h1, h2]))
                 # ワイド券の購入は "wide" 有効時のみ。ただしペア自体は馬連選定に使うため
                 # selected_wide_pairs には常に追加する。
@@ -299,7 +371,7 @@ def select_base_bets(
             triple_prob = _triple_probability(
                 use_harville, top_prob_map, q, horse_idx, h1, h2, h3, gamma
             )
-            if triple_prob * san_odds > expected_return_threshold:
+            if triple_prob * san_odds > _er([h1, h2, h3]) and _uv_ok([h1, h2, h3]):
                 combo_bets.append({
                     "bet_type": "sanrenpuku",
                     "horse_numbers": sorted([h1, h2, h3]),
@@ -323,6 +395,7 @@ def select_bets_for_race(
     enabled_bet_types: list[str] | None = None,
     gamma: float = 1.0,
     use_harville: bool = False,
+    role_options: dict | None = None,
     # 後方互換性のための旧パラメータ（無視される）
     p1: float | None = None,
     top_n_dominant: int | None = None,
@@ -355,6 +428,7 @@ def select_bets_for_race(
             use_harville=False の場合は無視される
         use_harville: True でワイド・三連複の同時確率をHarvilleモデルで計算する
             （デフォルトFalse=従来の独立積を使用。詳細は select_base_bets を参照）
+        role_options: 人気と過小評価の分類を足すオプション（Issue #518）。None で今の買い目と一致
         p1: 廃止済み（無視される）
         top_n_dominant: 廃止済み（無視される）
         top_n_standard: 廃止済み（無視される）
@@ -399,6 +473,7 @@ def select_bets_for_race(
         enabled_bet_types=enabled_bet_types,
         gamma=gamma,
         use_harville=use_harville,
+        role_options=role_options,
     )
 
     # 同一 (bet_type, horse_numbers) の重複排除（先着優先）

@@ -82,6 +82,7 @@ class StrategyOptimizer:
         budget_per_race: float = 3000.0,
         enabled_bet_types: list[str] | None = None,
         use_harville: bool = False,
+        role_options: dict | None = None,
         # 後方互換性のための旧パラメータ（無視される）
         max_bet_ratio: float | None = None,
     ):
@@ -106,6 +107,7 @@ class StrategyOptimizer:
                 （デフォルトFalse=従来の独立積。詳細は strategy.select_base_bets を参照）
         """
         self.use_harville = use_harville
+        self.role_options = role_options  # Issue #518。None で今の買い目と一致
         self.predictions_df = predictions_df.copy()
         self.payouts_df = payouts_df if payouts_df is not None else pd.DataFrame()
         self.initial_capital = initial_capital
@@ -244,6 +246,7 @@ class StrategyOptimizer:
                     enabled_bet_types=self.enabled_bet_types,
                     gamma=gamma,
                     use_harville=self.use_harville,
+                    role_options=self.role_options,
                 )
             except ValueError:
                 continue
