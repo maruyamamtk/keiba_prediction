@@ -15,7 +15,7 @@ usage:
   .venv/bin/python scripts/harville_recompare.py probfit <出力フォルダ>
       1着確率の逆算・ワイド・馬連の同時確率の当てはまり（Brier・LogLoss・信頼性曲線）を払戻なしで評価する
   .venv/bin/python scripts/harville_recompare.py backtest <出力フォルダ> [<workers>]
-      校正2通り × 確率の出し方4通り（独立積・Harville γ=1.0/0.9/0.8）× 固定グリッドで回収率を出す
+      校正2通り × 確率の出し方2通り（独立積・Harville）× 固定グリッドで回収率を出す
   .venv/bin/python scripts/harville_recompare.py summary <出力フォルダ>
       独立積との対応比較（レース単位のブートストラップ 95% 区間つき）を集計する
 """
@@ -36,8 +36,11 @@ sys.path.insert(0, str(ROOT / "scripts"))
 PROJECT_ID = "keiba-prediction-1768734113"
 START, SPLIT, END = "2026-05-02", "2026-07-31", "2026-11-30"  # SPLIT 以降が holdout
 CALIBS = ("prop", "logit")  # prop=本番の比例配分（旧校正器）、logit=#471 のロジットシフト
-METHODS = {"indep": (False, 1.0), "h1.0": (True, 1.0), "h0.9": (True, 0.9), "h0.8": (True, 0.8)}
-GAMMAS = (1.0, 0.9, 0.8)
+# Henery の γ は、複勝率から1着確率を逆算する今の経路では結果に効かない（q^γ を正規化した値しか
+# 使わないため、どの γ でも逆算は同じ q^γ に行き着く。tests/test_harville_recompare.py で確認）。
+# 比較は γ=1 の Harville と独立積の2通りにする
+METHODS = {"indep": (False, 1.0), "harville": (True, 1.0)}
+GAMMAS = (1.0,)
 WIDE_PAYBACK = 0.775  # ワイド・馬連の払戻率（控除率 22.5%）。市場の目安確率 = 払戻率 / オッズ
 PROB_BINS = [0, 0.02, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.7, 1.0001]
 
@@ -250,11 +253,14 @@ def summarize_probfit(out: Path) -> None:
 # ---------------------------------------------------------------------------
 
 def strategy_grid(cfg: dict) -> list[dict]:
-    """本番パラメータ・閾値 3×3・候補頭数の前後（再最適化どうしの比較はぶれが大きいため・#471）"""
+    """本番パラメータ・閾値 5×3・候補頭数の前後（再最適化どうしの比較はぶれが大きいため・#471）
+
+    独立積はワイドの確率を高めに出すので、同じ閾値でも Harville より多く買う。買う量をそろえて
+    比べられるよう、期待値の閾値は広め（1.0〜2.4）に振る"""
     er0, mp0, tn0 = cfg["expected_return_threshold"], cfg["min_prob_threshold"], int(cfg["top_n"])
     grid = [{"name": "prod", "er": er0, "mp": mp0, "top_n": tn0}]
     grid += [{"name": f"er{er}_mp{mp}", "er": er, "mp": mp, "top_n": tn0}
-             for er in (1.2, 1.5, 1.9) for mp in (0.1, 0.2, 0.3)]
+             for er in (1.0, 1.2, 1.5, 1.9, 2.4) for mp in (0.1, 0.2, 0.3)]
     grid += [{"name": f"prod_top{tn}", "er": er0, "mp": mp0, "top_n": tn} for tn in (3, 6) if tn != tn0]
     return grid
 
@@ -355,10 +361,35 @@ def run_summary(out: Path, n_boot: int = 2000) -> None:
         d_rr_mean=("d_rr", "mean"), d_rr_median=("d_rr", "median"), n_pos=("d_rr", lambda x: int((x > 0).sum())),
         n=("d_rr", "size")).reset_index()
     agg.to_csv(out / "backtest_paired.csv", index=False)
+    matched = volume_matched(s)
+    matched.to_csv(out / "backtest_volume_matched.csv", index=False)
     with pd.option_context("display.width", 220, "display.max_rows", 400):
         print(s.round(2).to_string(index=False))
         print(bt.round(2).to_string(index=False))
         print(agg.round(2).to_string(index=False))
+        print(matched.round(2).to_string(index=False))
+
+
+def volume_matched(s: pd.DataFrame) -> pd.DataFrame:
+    """買う量をそろえた比較: Harville の各グリッド点に、同じ min_prob で賭け金総額が最も近い独立積の点を対応させる
+
+    同じ閾値どうしの比較では、独立積がワイドの確率を高めに出すぶん多く買うため、回収率の差に
+    「買う量の違い」が混ざる。賭け金総額をそろえると、確率の出し方そのものの差に近づく。
+    """
+    rows = []
+    grid = s[s["strategy"].astype(str).str.startswith("er")].copy()
+    grid["mp"] = grid["strategy"].astype(str).str.extract(r"_mp([\d.]+)")[0].astype(float)
+    for (period, calib, mp), g in grid.groupby(["period", "calib", "mp"]):
+        ind = g[g["method"] == "indep"]
+        for _, h in g[g["method"] == "harville"].iterrows():
+            j = ind.iloc[(ind["bet"] - h["bet"]).abs().argsort().iloc[0]]
+            rows.append({"period": period, "calib": calib, "harville": h["strategy"], "indep": j["strategy"],
+                         "bet_h": h["bet"], "bet_i": j["bet"], "rr_h": h["rr"], "rr_i": j["rr"],
+                         "d_rr": h["rr"] - j["rr"]})
+    m = pd.DataFrame(rows)
+    # 賭け金の差が 2 割を超える組は「そろっていない」ので集計から外す
+    m["matched"] = (m["bet_h"] / m["bet_i"]).between(0.8, 1.25)
+    return m
 
 
 def main() -> None:

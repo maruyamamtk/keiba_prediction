@@ -46,5 +46,23 @@ def test_strategy_grid_contains_prod():
     cfg = {"expected_return_threshold": 1.88, "min_prob_threshold": 0.25, "top_n": 4}
     grid = strategy_grid(cfg)
     assert grid[0] == {"name": "prod", "er": 1.88, "mp": 0.25, "top_n": 4}
-    assert len(grid) == 12
-    assert len({g["name"] for g in grid}) == 12
+    assert len(grid) == 18
+    assert len({g["name"] for g in grid}) == 18
+
+
+@pytest.mark.parametrize("gamma", [0.9, 0.8])
+def test_gamma_has_no_effect_when_inverted_from_place_probs(gamma):
+    """複勝率から1着確率を逆算すると、Henery の γ はワイドの確率に効かない（Issue #512）
+
+    Henery モデルは q^γ を正規化した値しか使わないので、どの γ でも逆算は同じ q^γ に行き着く。
+    """
+    from src.backtest.combo_probability import invert_win_probabilities
+
+    p = np.random.default_rng(3).dirichlet(np.ones(14)) * 3
+    p = np.clip(p, None, 0.95)
+    p = p * 3 / p.sum()
+    q1 = invert_win_probabilities(p, gamma=1.0)
+    qg = invert_win_probabilities(p, gamma=gamma)
+    _, wide1, _ = pair_tables(q1, 1.0)
+    _, wideg, _ = pair_tables(qg, gamma)
+    np.testing.assert_allclose(wideg, wide1, atol=1e-8)
