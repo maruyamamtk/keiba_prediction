@@ -988,6 +988,30 @@ def get_combo_odds(
     return pd.concat(all_dfs, ignore_index=True)
 
 
+HISTORY_SUFFIX = "_history"  # 上書きせずに残す履歴テーブルの接尾辞（Issue #540）
+
+
+def append_odds_history(client, temp_table: str, table_ref: str, columns: list[str]) -> bool:
+    """一時テーブルの内容を、履歴テーブル（table_ref + "_history"）に追記する（Issue #540）。
+
+    元のテーブルは race_id＋馬番（組み合わせ）で上書きするため、取った時刻ごとのオッズが残らない。
+    購入を判断した時点のオッズを後から再現できるよう、同じ内容を追記のみの履歴に残す。
+    履歴の書き込みに失敗しても、オッズの保存と購入の処理は止めない（警告のログだけ）。
+
+    Returns:
+        追記できたら True
+    """
+    cols = ", ".join(columns)
+    try:
+        client.query(
+            f"INSERT INTO `{table_ref}{HISTORY_SUFFIX}` ({cols}) SELECT {cols} FROM `{temp_table}`"
+        ).result()
+        return True
+    except Exception as e:  # noqa: BLE001  履歴は補助なので、どんな失敗でも本処理を止めない
+        logger.warning(f"オッズ履歴への追記に失敗しました（保存と購入は続行）: {table_ref}{HISTORY_SUFFIX}: {e}")
+        return False
+
+
 def save_combo_odds_to_bq(
     df: pd.DataFrame,
     race_id: str,
@@ -1061,6 +1085,9 @@ def save_combo_odds_to_bq(
               source.horse_number_3, source.odds, source.scraped_at)
     """
     client.query(merge_query).result()
+    append_odds_history(client, temp_table, table_ref,
+                        ["race_id", "race_date", "ticket_type", "horse_number_1", "horse_number_2",
+                         "horse_number_3", "odds", "scraped_at"])
     client.delete_table(temp_table, not_found_ok=True)
 
     logger.info(f"BQへの保存完了: {len(df)}行 → {table_ref}")
@@ -1133,6 +1160,9 @@ def save_odds_to_bq(
     """
     merge_job = client.query(merge_query)
     merge_job.result()
+    append_odds_history(client, temp_table, table_ref,
+                        ["race_id", "race_date", "horse_number", "win_odds", "place_odds_min",
+                         "place_odds_max", "scraped_at"])
 
     client.delete_table(temp_table, not_found_ok=True)
 
