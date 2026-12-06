@@ -109,6 +109,44 @@ def run_market(out: Path) -> None:
     print("market saved", len(race_ids), flush=True)
 
 
+def run_jrdb(out: Path) -> None:
+    """2026-05 以降のレースで、JRDB の基準オッズだけのキャッシュ（jrdb26）と、今のキャッシュの同じレース（nk26）を作る。
+    同じレース・同じ予測で、オッズの時点の違いが回収率にどれだけ効くかを比べるため"""
+    from google.cloud import bigquery
+
+    p = pd.read_parquet(out / "preds.parquet")
+    p = p[pd.to_datetime(p["race_date"]) >= "2026-05-01"]
+    ids = sorted(p["race_id"].astype(str).unique())
+    q = ", ".join(f"'{r}'" for r in ids)
+    bq = bigquery.Client(project=PROJECT)
+    odds = bq.query(f"""
+        SELECT race_id, horse_number,
+               MAX(CASE WHEN odds_type = 'place' THEN odds_value END) AS place_odds,
+               MAX(CASE WHEN odds_type = 'win' THEN odds_value END) AS win_odds
+        FROM (SELECT race_id, horse_number, odds_type, odds_value,
+                     ROW_NUMBER() OVER (PARTITION BY race_id, horse_number, odds_type
+                                        ORDER BY odds_timestamp DESC) AS rn
+              FROM `{PROJECT}.raw.odds` WHERE odds_type IN ('place', 'win') AND race_id IN ({q}))
+        WHERE rn = 1 GROUP BY race_id, horse_number""").to_dataframe()
+    combo = bq.query(f"""
+        SELECT race_id, bet_type, horse_number_1, horse_number_2, horse_number_3, odds_value
+        FROM `{PROJECT}.raw.combo_odds` WHERE bet_type IN ('wide', 'umaren') AND race_id IN ({q})""").to_dataframe()
+    for name, (o, c) in {"jrdb26": (odds, combo),
+                         "nk26": (pd.read_parquet(out / "place_odds.parquet"),
+                                  pd.read_parquet(out / "combo_odds.parquet"))}.items():
+        d = out / name
+        d.mkdir(parents=True, exist_ok=True)
+        for x in (o, c):
+            x["race_id"] = x["race_id"].astype(str)
+        common = set(ids) & set(odds["race_id"].astype(str)) & set(combo["race_id"].astype(str))
+        p[p["race_id"].astype(str).isin(common)].to_parquet(d / "preds.parquet", index=False)
+        o[o["race_id"].isin(common)].to_parquet(d / "place_odds.parquet", index=False)
+        c[c["race_id"].isin(common)].to_parquet(d / "combo_odds.parquet", index=False)
+        pay = pd.read_parquet(out / "payouts.parquet")
+        pay[pay["race_id"].astype(str).isin(common)].to_parquet(d / "payouts.parquet", index=False)
+        print(name, "races", len(common), flush=True)
+
+
 def _ndcg5(pos: np.ndarray, score: np.ndarray) -> float:
     from src.models.lgbm_ranker_multi import JRA_PRIZE_WEIGHTS
 
@@ -147,7 +185,7 @@ def run_eval(out: Path) -> None:
 def main() -> None:
     cmd, out = sys.argv[1], Path(sys.argv[2])
     out.mkdir(parents=True, exist_ok=True)
-    {"fetch": run_fetch, "train": run_train, "market": run_market, "eval": run_eval}[cmd](out)
+    {"fetch": run_fetch, "train": run_train, "market": run_market, "eval": run_eval, "jrdb": run_jrdb}[cmd](out)
 
 
 if __name__ == "__main__":
