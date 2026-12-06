@@ -83,6 +83,71 @@ def _load_model_and_predict(
     return predictions_df
 
 
+def build_optimizer_inputs(
+    project_id: str,
+    model_path: str,
+    start_date: datetime.date,
+    end_date: datetime.date,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """最適化に使う (予測＋単複オッズ, 払戻, 組み合わせオッズ) を BigQuery とモデルから組み立てる"""
+    features_df = fetch_historical_features(
+        project_id=project_id,
+        dataset="features",
+        table="training_data",
+        start_date=start_date,
+        end_date=end_date,
+    )
+    results_df = fetch_historical_results(project_id, start_date, end_date)
+    payouts_df = fetch_historical_payouts(project_id, start_date, end_date)
+
+    if features_df.empty:
+        raise ValueError("特徴量データが取得できませんでした。期間やテーブルを確認してください。")
+
+    predictions_df = _load_model_and_predict(
+        model_path=model_path,
+        features_df=features_df,
+        results_df=results_df,
+        project_id=project_id,
+    )
+
+    race_ids = predictions_df["race_id"].unique().tolist()
+    odds_df = fetch_place_odds(project_id, race_ids)
+    predictions_df = predictions_df.drop(columns=["place_odds", "win_odds"], errors="ignore")
+
+    if not odds_df.empty:
+        merge_odds_cols = ["race_id", "horse_number", "place_odds"]
+        if "win_odds" in odds_df.columns:
+            merge_odds_cols.append("win_odds")
+        predictions_df = predictions_df.merge(
+            odds_df[merge_odds_cols], on=["race_id", "horse_number"], how="left"
+        )
+        n_with_odds = predictions_df["place_odds"].notna().sum()
+        logger.info(f"place_oddsを付与: {n_with_odds}/{len(predictions_df)}件")
+    else:
+        logger.warning("place_odds が取得できませんでした。payouts_df から補完します。")
+        predictions_df["place_odds"] = float("nan")
+
+    if not payouts_df.empty and "bet_type" in payouts_df.columns:
+        place_payouts = payouts_df[payouts_df["bet_type"] == "place"].copy()
+        place_payouts["place_odds_payout"] = place_payouts["payout_amount"] / 100.0
+        place_payouts = place_payouts.rename(columns={"horse_number_1": "horse_number"})
+        predictions_df = predictions_df.merge(
+            place_payouts[["race_id", "horse_number", "place_odds_payout"]],
+            on=["race_id", "horse_number"],
+            how="left",
+        )
+        mask = predictions_df["place_odds"].isna() & predictions_df["place_odds_payout"].notna()
+        predictions_df.loc[mask, "place_odds"] = predictions_df.loc[mask, "place_odds_payout"]
+        predictions_df = predictions_df.drop(columns=["place_odds_payout"])
+        if mask.sum() > 0:
+            logger.info(f"payouts_dfでplace_oddsを補完: {mask.sum()}件")
+
+    race_ids = predictions_df["race_id"].unique().tolist()
+    combo_odds_df = fetch_combo_odds(project_id, race_ids)
+
+    return predictions_df, payouts_df, combo_odds_df
+
+
 def save_best_params_to_yaml(
     best,
     start_date: datetime.date,
@@ -241,61 +306,13 @@ def main() -> None:
     logger.info(f"期間: {start_date} ~ {end_date}")
     logger.info(f"評価指標: {args.metric}, 試行回数: {args.n_trials}, タイムアウト: {args.timeout}s")
 
-    features_df = fetch_historical_features(
-        project_id=args.project_id,
-        dataset="features",
-        table="training_data",
-        start_date=start_date,
-        end_date=end_date,
-    )
-    results_df = fetch_historical_results(args.project_id, start_date, end_date)
-    payouts_df = fetch_historical_payouts(args.project_id, start_date, end_date)
-
-    if features_df.empty:
-        logger.error("特徴量データが取得できませんでした。期間やテーブルを確認してください。")
+    try:
+        predictions_df, payouts_df, combo_odds_df = build_optimizer_inputs(
+            args.project_id, args.model_path, start_date, end_date
+        )
+    except ValueError as e:
+        logger.error(str(e))
         sys.exit(1)
-
-    predictions_df = _load_model_and_predict(
-        model_path=args.model_path,
-        features_df=features_df,
-        results_df=results_df,
-        project_id=args.project_id,
-    )
-
-    race_ids = predictions_df["race_id"].unique().tolist()
-    odds_df = fetch_place_odds(args.project_id, race_ids)
-    predictions_df = predictions_df.drop(columns=["place_odds", "win_odds"], errors="ignore")
-
-    if not odds_df.empty:
-        merge_odds_cols = ["race_id", "horse_number", "place_odds"]
-        if "win_odds" in odds_df.columns:
-            merge_odds_cols.append("win_odds")
-        predictions_df = predictions_df.merge(
-            odds_df[merge_odds_cols], on=["race_id", "horse_number"], how="left"
-        )
-        n_with_odds = predictions_df["place_odds"].notna().sum()
-        logger.info(f"place_oddsを付与: {n_with_odds}/{len(predictions_df)}件")
-    else:
-        logger.warning("place_odds が取得できませんでした。payouts_df から補完します。")
-        predictions_df["place_odds"] = float("nan")
-
-    if not payouts_df.empty and "bet_type" in payouts_df.columns:
-        place_payouts = payouts_df[payouts_df["bet_type"] == "place"].copy()
-        place_payouts["place_odds_payout"] = place_payouts["payout_amount"] / 100.0
-        place_payouts = place_payouts.rename(columns={"horse_number_1": "horse_number"})
-        predictions_df = predictions_df.merge(
-            place_payouts[["race_id", "horse_number", "place_odds_payout"]],
-            on=["race_id", "horse_number"],
-            how="left",
-        )
-        mask = predictions_df["place_odds"].isna() & predictions_df["place_odds_payout"].notna()
-        predictions_df.loc[mask, "place_odds"] = predictions_df.loc[mask, "place_odds_payout"]
-        predictions_df = predictions_df.drop(columns=["place_odds_payout"])
-        if mask.sum() > 0:
-            logger.info(f"payouts_dfでplace_oddsを補完: {mask.sum()}件")
-
-    race_ids = predictions_df["race_id"].unique().tolist()
-    combo_odds_df = fetch_combo_odds(args.project_id, race_ids)
 
     _strategy_cfg = _load_strategy_config(str(STRATEGY_CONFIG_PATH))
     budget_per_race = args.budget_per_race if args.budget_per_race is not None else \

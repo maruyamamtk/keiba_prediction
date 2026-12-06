@@ -16,13 +16,14 @@ import os
 import sys
 from pathlib import Path
 
+import db_dtypes  # noqa: F401  BQ の dbdate 型を parquet から読むため
 import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-SPLIT = "2026-07-31"
+SPLIT = os.environ.get("SPLIT", "2026-07-31")  # この日以降がホールドアウト
 SRC = Path(os.environ.get("SRC", str(Path.home() / ".cache/keiba_prediction/issue512")))
 BUDGET = 2000.0
 ADDON_BUDGET = 1000.0
