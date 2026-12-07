@@ -69,3 +69,13 @@ class TestSql:
         sql = build_verify_sql("p.raw.t", "p.raw.t_bak", ["race_id", "horse_number"], ["a", "b"])
         assert "STRUCT(a, b)" in sql
         assert "USING (race_id, horse_number)" in sql
+
+
+def test_backup_suffix_option():
+    import scripts.backfill_race_class as b
+
+    a = b.parse_args(["--start-date", "2026-11-30", "--end-date", "2026-12-07"])
+    assert a.backup_suffix == "_backup_issue470"
+    a = b.parse_args(["--start-date", "2026-11-30", "--end-date", "2026-12-07",
+                      "--backup-suffix", "_backup_issue470_20261207"])
+    assert a.backup_suffix == "_backup_issue470_20261207"

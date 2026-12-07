@@ -74,6 +74,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--local-dir", default=str(DEFAULT_LOCAL_DIR), help="ローカルのダウンロード先ルート（Baa/, Jrdb/ を含む）"
     )
+    parser.add_argument(
+        "--backup-suffix", default=BACKUP_SUFFIX,
+        help=f"バックアップ表の接尾辞（既定 {BACKUP_SUFFIX}）。既存のバックアップを消さずに別名で取り直すときに指定する。"
+             "既存のバックアップがあるとそれを使い、作成後に読み込んだ行まで突合の差分になるため",
+    )
     args = parser.parse_args(argv)
     try:
         args.start_date = date.fromisoformat(args.start_date)
@@ -270,8 +275,8 @@ def main(argv: list[str] | None = None) -> int:
         ),
     ).result()
 
-    ensure_backup(client, race_info, race_info + BACKUP_SUFFIX)
-    ensure_backup(client, race_results, race_results + BACKUP_SUFFIX)
+    ensure_backup(client, race_info, race_info + args.backup_suffix)
+    ensure_backup(client, race_results, race_results + args.backup_suffix)
     client.query(build_add_columns_sql(race_info)).result()
 
     for sql in (build_update_race_info_sql(race_info, staging), build_update_race_results_sql(race_results, staging)):
@@ -280,9 +285,9 @@ def main(argv: list[str] | None = None) -> int:
         logger.info(f"UPDATE 行数: {job.num_dml_affected_rows}")
     client.delete_table(staging, not_found_ok=True)
 
-    ok = verify_unchanged(client, race_info, race_info + BACKUP_SUFFIX, ["race_id"], RACE_INFO_COLUMNS)
+    ok = verify_unchanged(client, race_info, race_info + args.backup_suffix, ["race_id"], RACE_INFO_COLUMNS)
     ok &= verify_unchanged(
-        client, race_results, race_results + BACKUP_SUFFIX, ["race_id", "horse_number"], RACE_RESULTS_COLUMNS
+        client, race_results, race_results + args.backup_suffix, ["race_id", "horse_number"], RACE_RESULTS_COLUMNS
     )
     c = next(iter(client.query(build_consistency_sql(race_info, race_results)).result()))
     logger.info(
