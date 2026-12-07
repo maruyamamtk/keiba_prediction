@@ -49,6 +49,7 @@ import logging
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import yaml
@@ -138,6 +139,40 @@ def run_cmd(cmd: list[str], dry_run: bool) -> None:
     result = subprocess.run(cmd, cwd=str(PROJECT_ROOT))
     if result.returncode != 0:
         fail("コマンド失敗", f"exit={result.returncode}\n{printable}")
+
+
+DOCKER_WAIT_SEC = 180  # Docker Desktop を起動してから使えるようになるまで待つ上限
+
+
+def _docker_ready() -> bool:
+    try:
+        return subprocess.run(["docker", "info"], capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def ensure_docker(dry_run: bool, wait_sec: int = DOCKER_WAIT_SEC, interval: int = 5) -> None:
+    """デプロイ（build_and_push.sh）の前に Docker が使えることを確かめる。
+
+    使えなければ Docker Desktop を起動し、wait_sec まで待つ。それでも使えなければ fail で止める。
+    2026-12-07 の月次実行は、両ゲート合格後に Docker が起動していなかったためビルドで失敗した。
+    """
+    if dry_run:
+        logger.info("[dry-run] Docker の起動を確認（使えなければ open -a Docker）")
+        return
+    if _docker_ready():
+        return
+    logger.info("Docker が使えないため Docker Desktop を起動します")
+    subprocess.run(["open", "-a", "Docker"], check=False)
+    deadline = time.monotonic() + wait_sec
+    while time.monotonic() < deadline:
+        time.sleep(interval)
+        if _docker_ready():
+            logger.info("Docker が使えるようになりました")
+            return
+    fail("Docker が起動しない → デプロイ中止",
+         f"{wait_sec}秒待っても docker info が成功しませんでした。モデルは GCS に配置済みなので、"
+         f"Docker を起動して build_and_push.sh と deploy_cloud_run.sh を手動で実行してください。")
 
 
 def evaluate_gate1(metrics: dict, market_metrics: dict | None, args: argparse.Namespace) -> tuple[bool, str]:
@@ -421,6 +456,7 @@ def main() -> int:
         logger.info(f"GCS アップロード完了: {gcs_uri}")
 
     logger.info("[5/5] Cloud Run デプロイ")
+    ensure_docker(args.dry_run)
     run_cmd(["bash", "infrastructure/scripts/build_and_push.sh"], args.dry_run)
     run_cmd(["bash", "infrastructure/scripts/deploy_cloud_run.sh"], args.dry_run)
 
