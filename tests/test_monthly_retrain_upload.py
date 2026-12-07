@@ -26,6 +26,7 @@ def _run(tmp_path, auc, recovery, extra=()):
          patch.object(M, "run_full_strategy_backtest_pipeline",
                       return_value=(None, {"recovery_rate": recovery, "total_bets": 300})), \
          patch.object(M, "run_cmd") as rc, patch.object(M, "notify"), \
+         patch.object(M, "ensure_docker"), \
          patch.object(sys, "argv", ["monthly_retrain.py", "--project-id", "p", *extra]):
         try:
             code = M.main()
@@ -61,3 +62,31 @@ def test_pass_uploads_then_deploys_without_reoptimizing(tmp_path):
 def test_skip_deploy_does_not_upload(tmp_path):
     code, _, up, _ = _run(tmp_path, 0.80, 120.0, ["--skip-deploy"])
     assert code == 0 and not up.called
+
+
+def test_ensure_docker_starts_docker_and_waits():
+    calls = iter([False, False, True])  # 最初は使えない → 起動 → 2回目の確認で使える
+    with patch.object(M, "_docker_ready", side_effect=lambda: next(calls)), \
+         patch.object(M.subprocess, "run") as run, patch.object(M.time, "sleep"):
+        M.ensure_docker(False, wait_sec=60, interval=1)
+    assert run.call_args.args[0] == ["open", "-a", "Docker"]
+
+
+def test_ensure_docker_fails_when_never_ready():
+    with patch.object(M, "_docker_ready", return_value=False), patch.object(M.subprocess, "run"), \
+         patch.object(M.time, "sleep"), patch.object(M.time, "monotonic", side_effect=[0, 1, 1000]), \
+         patch.object(M, "notify"):
+        with pytest.raises(SystemExit):
+            M.ensure_docker(False, wait_sec=10, interval=1)
+
+
+def test_deploy_checks_docker_first(tmp_path):
+    with patch.object(M, "_docker_ready", return_value=True) as ready, \
+         patch.object(M, "train_pipeline", return_value=_result(tmp_path, 0.80)), \
+         patch.object(M, "upload_model_to_gcs", return_value="gs://b/m.txt"), \
+         patch.object(M, "run_full_strategy_backtest_pipeline",
+                      return_value=(None, {"recovery_rate": 120.0, "total_bets": 300})), \
+         patch.object(M, "run_cmd"), patch.object(M, "notify"), \
+         patch.object(sys, "argv", ["monthly_retrain.py", "--project-id", "p"]):
+        assert M.main() == 0
+    assert ready.called
