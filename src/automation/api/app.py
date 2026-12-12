@@ -1028,7 +1028,7 @@ async def scrape_odds(request: OddsScrapeRequest, background_tasks: BackgroundTa
     JRA公式サイトから当日レースの単勝・複勝オッズをスクレイピングしてBigQueryに保存する
 
     処理フロー:
-    1. JRA公式のオッズ開催選択ページから当日のレース情報を取得
+    1. raw.race_info から当日のレース一覧を取得（取得元は ODDS_SOURCES の順に切り替え・Issue #547）
     2. 各レースの単複オッズを取得
     3. JRDB形式のrace_idに変換
     4. predictions.daily_odds テーブルにUPSERT保存
@@ -1051,7 +1051,7 @@ async def scrape_odds(request: OddsScrapeRequest, background_tasks: BackgroundTa
         raise HTTPException(status_code=500, detail="GCP_PROJECT_IDが未設定です")
 
     try:
-        from src.automation.data.jra_odds_scraper import (
+        from src.automation.data.odds_sources import (
             save_odds_to_bq,
             scrape_today_combo_odds,
             scrape_today_odds,
@@ -1575,7 +1575,7 @@ async def _purchase_pipeline_async(
         PURCHASE_CUTOFF_ERROR_PREFIX,
         PURCHASE_CUTOFF_MINUTES_BEFORE_START,
     )
-    from src.automation.data.jra_odds_scraper import scrape_odds_for_race
+    from src.automation.data.odds_sources import scrape_odds_for_race
     from src.utils.line_notify import send_notification
 
     def _send_line(msg: str) -> None:
