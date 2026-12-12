@@ -59,11 +59,14 @@
   - `POST /api/v1/predict/daily`: `model_path` 未指定時はGCSから最新モデルを自動取得
   - `predictions.daily_predictions` テーブルへのUPSERT保存
   - GCS保存（`gs://{project}-keiba-predictions/{date}/predictions.csv`）
-- リアルタイムオッズスクレイパー ✅ Issue #131 → **取得元を JRA公式に切替（Issue #505）**
-  - `POST /api/v1/odds/scrape`: JRA公式（`www.jra.go.jp/JRADB/accessO.html`）から素のHTTPで当日全レースの単複・馬連・ワイドオッズ取得
+- リアルタイムオッズスクレイパー ✅ Issue #131 → JRA公式（#505）→ **取得元の自動切り替え（Issue #547）**
+  - `POST /api/v1/odds/scrape`: `raw.race_info` の当日レースについて、単複・馬連・ワイドのオッズを取得元の優先順に試す
+  - 優先順位は環境変数 `ODDS_SOURCES`（既定 `yahoo,jra`）。例外・空なら次の取得元へ。HTTP 403/429 を返した取得元はその呼び出しの残りで使わない（ヘッダー偽装などで回避しない）
+  - 1番手: Yahoo!スポーツナビ（`sports.yahoo.co.jp/keiba/race/odds/{tfw,ur,wide}/{YY場回日R}`・`yahoo_odds_scraper.py`）
+  - 2番手: JRA公式（`jra_odds_scraper.py`）。2026-12-12 から 403 だが、解除されれば自動で使われる
   - netkeiba は 2026-12-05 からヘッドレスChromiumに403を返すため本番では不使用（過去オッズ一括取得スクリプト用に `netkeiba_scraper.py` は残置）
-  - `predictions.daily_odds` テーブルへのUPSERT保存（race_id + horse_numberキー）
-  - `src/automation/data/jra_odds_scraper.py` に実装（BQ保存関数は `netkeiba_scraper.py` のものを再利用）
+  - 競馬ブック（robots.txt で全面禁止）・極ウマ（会員制）・ZBAT!/keibaodds（JS描画）は取得元にしない（#547 で調査済み）
+  - 切り替えは `src/automation/data/odds_sources.py`（BQ保存関数は `netkeiba_scraper.py` のものを再利用）
 - 通知システム（LINE Messaging API） ✅ 実装済み Issue #25
   - `POST /api/v1/line/webhook`: HMAC-SHA256署名検証 + 「日付 競馬場名 レース番号」形式のメッセージ解析
   - メッセージ1: 予測テーブル（予測順・馬番・馬名・スコア・複勝率・オッズ・期待値）
@@ -206,7 +209,7 @@ GCSモデルは `lgbm_ranker_multi/` プレフィックス配下に保存され�
 
 #### 7.2.1 実行タイミング
 - **当日AM 8:00**: 推論実行 → `predictions.daily_predictions` 保存
-- **当日AM 8:15**: JRA公式オッズ取得 → `predictions.daily_odds` 保存
+- **当日AM 8:15**: オッズ取得（Yahoo→JRA の順に切り替え） → `predictions.daily_odds` 保存
 - **当日AM 8:30**: 投資戦略策定（dry_run=true、BQ保存なし）
 - **土日 8:00〜17:55 の5分おき（10〜6月）/ 8:00〜19:55 の5分おき（7〜9月・夏競馬ナイター対応）**: 発走5分前レースの投資判断を最新オッズで上書き → IPAT購入
 

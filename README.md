@@ -493,7 +493,9 @@ keiba_prediction/
 │   │   │   ├── jrdb_parser.py        # JRDBデータパーサー
 │   │   │   ├── ipat_purchaser.py     # JRA IPAT SP版自動馬券購入（Playwright + jQuery Mobile）
 │   │   │   ├── load_to_bq.py         # BigQueryロード（MERGE+重複スキップ）
-│   │   │   ├── jra_odds_scraper.py   # JRA公式リアルタイムオッズスクレイパー（本番・Issue #505）
+│   │   │   ├── odds_sources.py       # オッズ取得元の切り替え（Yahoo→JRA・本番・Issue #547）
+│   │   │   ├── yahoo_odds_scraper.py # Yahoo!スポーツナビ オッズスクレイパー（1番手・Issue #547）
+│   │   │   ├── jra_odds_scraper.py   # JRA公式オッズスクレイパー（2番手・Issue #505）
 │   │   │   ├── netkeiba_scraper.py   # netkeibaオッズスクレイパー（過去オッズ一括取得用・本番不使用）
 │   │   │   ├── result_integrity.py   # 成績（SEC）欠損検知・再取得（Issue #440）
 │   │   │   └── upload_to_gcs.py      # GCSアップロード
@@ -724,7 +726,7 @@ Cloud RunにデプロイされたFastAPIアプリケーションは以下のエ�
 | POST | `/api/v1/features/generate/async` | 特徴量生成（非同期） |
 | POST | `/api/v1/predict/daily` | 翌日レース予測 + BQ/GCS保存（Cloud Scheduler用）。`model_path` 未指定時はGCSから最新モデルを自動取得。 |
 | POST | `/api/v1/predict/on-demand` | 任意日付レース予測 + BQ/GCS保存（手動実行用） |
-| POST | `/api/v1/odds/scrape` | JRA公式から当日オッズを取得し `predictions.daily_odds` にUPSERT保存。`include_combo=true` で組み合わせ馬券オッズも取得し `predictions.daily_odds_combo` に保存。 |
+| POST | `/api/v1/odds/scrape` | 当日オッズを取得元の優先順（`ODDS_SOURCES`、既定 Yahoo→JRA）に取得し `predictions.daily_odds` にUPSERT保存。`include_combo=true` で組み合わせ馬券オッズも取得し `predictions.daily_odds_combo` に保存。 |
 | POST | `/api/v1/strategy/daily` | 当日の投資戦略を策定。`config/strategy_config.yaml` のパラメータを使用。`dry_run` のデフォルトは `true`（BQ保存なし）。実際のBQ保存は発走直前の `race-day-purchase` が最新オッズで上書き実行する（Issue #231）。 |
 | POST | `/api/v1/line/webhook` | LINE Messaging API Webhook受信。「日付 競馬場名 レース番号」形式のメッセージに対して予測テーブルと推奨馬券リストを返信。 |
 | POST | `/api/v1/purchase/daily` | 発走5分前JRA IPAT SP版自動馬券購入。対応馬券種: 単勝・複勝・馬連・ワイド・馬単・三連複。`dry_run` のデフォルトは `false`（本番購入モード）。`dry_run=true` の場合はIPATログイン・購入をスキップし推奨馬券をLINE通知のみ実行。結果は `predictions.purchase_history` に保存。 |
@@ -852,7 +854,7 @@ gcloud scheduler jobs run daily-data-pipeline --location=asia-northeast1
 |---------|-----------------|------|
 | `daily-data-pipeline` | 毎日 AM 6:00 | 日次データロード |
 | `race-day-predict` | 毎日 AM 8:00 | レース予測 |
-| `race-day-odds-scrape` | 毎日 AM 8:15 | JRA公式オッズ取得 |
+| `race-day-odds-scrape` | 毎日 AM 8:15 | オッズ取得（Yahoo→JRA の順に切り替え） |
 | `race-day-strategy` | 毎日 AM 8:30 | 投資戦略策定（dry_run=true） |
 | `race-day-purchase` | 土日 8:00〜17:55 の5分おき（10〜6月） | 発走直前IPAT自動馬券購入 |
 | `race-day-purchase-summer` | 土日 8:00〜19:55 の5分おき（7〜9月・夏競馬ナイター対応） | 発走直前IPAT自動馬券購入（夏場延長） |
@@ -928,7 +930,7 @@ python3 scripts/create_purchase_locks_table.py --project-id <PROJECT_ID>
 
 | 比較軸 | `raw.odds` / `raw.combo_odds` | `predictions.daily_odds` / `predictions.daily_odds_combo` |
 |--------|-------------------------------|----------------------------------------------------------|
-| **データ源** | JRDB（OZ/OW/OTファイル） | JRA公式（HTTP取得・Issue #505。2026-12-04以前はnetkeiba） |
+| **データ源** | JRDB（OZ/OW/OTファイル） | Yahoo!スポーツナビ→JRA公式の順に切り替え（Issue #547。〜12-04 netkeiba、12-05〜11 JRA公式） |
 | **オッズ種別** | 単複 / 馬連・ワイド・三連複 | 単複 / 馬連・馬単・ワイド・三連複 |
 | **更新契機** | 日次JRDBロード（自動、パイプライン） | `POST /api/v1/odds/scrape`（Cloud Schedulerが毎朝実行） |
 | **対象期間** | 過去全期間（JRDBデータがある限り） | スクレイプを開始した日付以降のみ |
