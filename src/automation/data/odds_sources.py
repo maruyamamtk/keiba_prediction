@@ -214,6 +214,7 @@ def scrape_odds_for_race(
         return False
 
     try:
+        time.sleep(sleep_sec)
         combo_df = _fetch_combo(sources, jrdb_race_id, race_date, ticket_types, preferred=src)
         if combo_df.empty:
             logger.warning(f"race_id={jrdb_race_id}: 組み合わせオッズが取得できませんでした（単複は保存済み）")

@@ -123,6 +123,10 @@ class TestTrySources:
 
 
 class TestScrapeOddsForRace:
+    @pytest.fixture(autouse=True)
+    def _no_sleep(self, monkeypatch):
+        monkeypatch.setattr(o.time, "sleep", lambda s: None)
+
     def test_tanpuku_from_second_combo_falls_back_to_first(self):
         # 2番手で単複が取れ、組み合わせはその取得元で空 → 1番手で取る
         a = FakeSource("a", tanpuku=RuntimeError("x"), combo=_combo())
