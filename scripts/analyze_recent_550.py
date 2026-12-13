@@ -53,6 +53,8 @@ def decomposition(g: pd.DataFrame) -> pd.DataFrame:
     prod["month"] = prod.race_date.str[:7]
     ri = race_info()
     ri = ri[(ri.race_date >= "2026-07-18") & (ri.race_date <= "2026-12-06")]
+    # 本番の購入は土日だけ（Cloud Scheduler の cron が土日）。平日の祝日開催は本番の分母に入らないので除く
+    ri = ri[ri.race_date.isin(pd.to_datetime(prod.race_date))]
     at = g[(g.er == PROD[0]) & (g.mp == PROD[1]) & (g.top_n == PROD[2])]
     bought = {v: set(x.race_id) for v, x in at.groupby("variant")}
     for v, s in bought.items():
