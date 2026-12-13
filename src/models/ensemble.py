@@ -18,8 +18,9 @@
 特徴量の扱い:
   各モデルには config の exclude_columns を外した同じ行列を渡し、モデルの feature_names に足りない列は
   NaN で補う（LGBMRanker._prepare_prediction_data）。20260927 が学習に使った #496 の6列
-  （finish_time_normalized など）は、本番8時の推論では全馬同じ値になる日があり、training_data には
-  発走後の値が入る。どちらを渡しても学習時の値と合わず、バックテストと本番もずれるため、全パスで NaN にそろえる。
+  （finish_time_normalized など）は、単日の推論パスでは全馬同じ値になり、training_data でも日によって
+  作られ方がそろっていない。実際の値を渡すとバックテストと本番の入力がずれるため、全パスで NaN にそろえる
+  （docs/ensemble_issue549/README.md）。
 """
 
 import logging

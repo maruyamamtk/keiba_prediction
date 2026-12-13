@@ -241,108 +241,73 @@ done
 
 ### 主要関数
 
-#### `predict_pipeline(project_id, execution_date, config, model_path, model_path_multi, model_path_regression, model_path_classifier, target_dates, ...)`
+#### `predict_pipeline(project_id, execution_date, config, model_path, target_dates=None, force_sql=False)`
 
 | 引数 | 説明 |
 |------|------|
-| `model_path` | 旧 LambdaRank モデルパス（後方互換用） |
-| `model_path_multi` | ranker_multi モデルパス（GCS URI またはローカル） |
-| `model_path_regression` | regression モデルパス |
-| `model_path_classifier` | classifier モデルパス |
+| `model_path` | LGBMRankerMulti のモデルパス（GCS URI またはローカル）。**リストを渡すと校正後の複勝率を平均する**（Issue #549） |
 | `target_dates` | 推論対象日リスト（未指定時は実行日の週の土日） |
+| `force_sql` | training_data を使わず full feature SQL を実行する |
 
 **動作ロジック:**
 
-1. 指定モデルをロード（GCS URI は自動ダウンロード）
-2. BigQuery から対象日のデータを取得
-3. 特徴量行列を構築
-4. 各モデルで予測スコアを算出
-5. `ensemble_rank_scores()` で `final_rank_score` を生成（multi + regression が揃う場合）
-6. `calibrate_place_prob()` で `win_place_prob`（複勝確率）を生成（classifier 指定時）
-7. レース内順位（`pred_rank`）を付与
+1. モデルをロード（gs:// は meta.json の校正器ごとダウンロード・Issue #525）
+2. BigQuery から対象日のデータを取得（training_data → entity_te_daily → full SQL の3パス）
+3. `src/models/ensemble.py` の `predict_ensemble()` で、各モデルに `exclude_columns` を外した同じ特徴量行列を渡し、
+   校正器（アイソトニック→温度→T=1.0）を適用した `win_place_prob` を作る。2本以上なら等重みで平均する
+4. レース内順位（`pred_rank`）を `pred_score` の降順で付与
 
 **出力 DataFrame の主要カラム:**
 
 | カラム | 説明 |
 |--------|------|
-| `race_id` | レースID |
-| `race_date` | レース日 |
-| `horse_number` | 馬番 |
-| `final_rank_score` | アンサンブルランクスコア（高いほど上位予測） |
-| `win_place_prob` | 複勝確率（0〜1、classifier 指定時） |
-| `rank_score_multi` | ranker_multi 単体スコア |
-| `rank_score_regression` | regression 単体スコア |
-| `classifier_prob` | classifier 生確率 |
-| `pred_rank` | レース内の予測順位 |
+| `pred_score` | 1本: モデルの raw score。2本以上: 平均の `win_place_prob` |
+| `win_place_prob` | 校正後の複勝率（レース内合計 min(3, 頭数)・1頭 ≤1） |
+| `pred_rank` | レース内順位 |
+| `model_version` | 使ったモデルの版（例 `20260927+20261207`）。`daily_predictions.model_version` に保存 |
+| `score_{版}` / `prob_{版}` | 2本以上のときのモデルごとの raw score・校正後確率（GCS の predictions.csv にだけ残す） |
+
+### アンサンブルの構成（`config/model_config.yaml` の `ensemble` 節・Issue #549）
+
+| キー | 既定 | 説明 |
+|------|------|------|
+| `enabled` | false | false: API の `model_path` 省略時は GCS の最新1本。true: 下の条件で選んだ版の平均 |
+| `min_version` | "20260927" | これより前の版は使わない |
+| `max_models` | 3 | 新しい順に何本使うか |
+| `models` | [] | 版を並べるとそれだけ使う（上の2つより優先） |
+| `exclude` | [] | 使わない版 |
+
+20260927 が学習に使った #496 の6列（`finish_time_normalized` など）は、全パスで NaN で渡す。
+単日の推論パスでは定数になり、バックテストと本番で入力がずれるため（詳細は `docs/ensemble_issue549/README.md`）。
+有効にするときは、アンサンブル確率で戦略を再最適化してからデプロイする。
 
 ### CLI 使用方法
 
-#### 3モデルアンサンブル推論（本番推奨）
-
 ```bash
-.venv/bin/python -m src.models.predict \
-    --project-id keiba-prediction-1768734113 \
-    --model-path-multi \
-        gs://keiba-prediction-1768734113-keiba-models/lgbm_ranker_multi/20260615/lgbm_ranker_multi_20260615.txt \
-    --model-path-regression \
-        gs://keiba-prediction-1768734113-keiba-models/lgbm_regression/20260615/lgbm_regression_20260615.txt \
-    --model-path-classifier \
-        gs://keiba-prediction-1768734113-keiba-models/lgbm_classifier/20260615/lgbm_classifier_20260615.txt \
-    --target-dates 2026-06-14 2026-06-15
+# 1本
+.venv/bin/python -m src.models.predict --project-id <PROJECT_ID> \
+    --model-path gs://<PROJECT_ID>-keiba-models/lgbm_ranker_multi/20261207/lgbm_ranker_multi_20261207.txt \
+    --target-dates 2026-12-12
+
+# 2本の平均（CSV 出力・BigQuery 保存）
+.venv/bin/python -m src.models.predict --project-id <PROJECT_ID> \
+    --model-path gs://.../20260927/lgbm_ranker_multi_20260927.txt gs://.../20261207/lgbm_ranker_multi_20261207.txt \
+    --target-dates 2026-12-12 --output-csv predictions_20261212.csv --save-to-bq
 ```
 
-#### 特定日付を指定して過去推論（バックテスト・確認用）
-
-```bash
-.venv/bin/python -m src.models.predict \
-    --project-id keiba-prediction-1768734113 \
-    --model-path-multi \
-        gs://keiba-prediction-1768734113-keiba-models/lgbm_ranker_multi/20260615/lgbm_ranker_multi_20260615.txt \
-    --model-path-regression \
-        gs://keiba-prediction-1768734113-keiba-models/lgbm_regression/20260615/lgbm_regression_20260615.txt \
-    --model-path-classifier \
-        gs://keiba-prediction-1768734113-keiba-models/lgbm_classifier/20260615/lgbm_classifier_20260615.txt \
-    --target-dates 2026-06-14
-```
-
-#### ranker_multi 単体のみ（regression/classifier なし）
-
-```bash
-.venv/bin/python -m src.models.predict \
-    --project-id keiba-prediction-1768734113 \
-    --model-path-multi \
-        gs://keiba-prediction-1768734113-keiba-models/lgbm_ranker_multi/20260615/lgbm_ranker_multi_20260615.txt \
-    --target-dates 2026-06-14
-```
-
-#### CSV 出力 / BigQuery 保存
-
-```bash
-.venv/bin/python -m src.models.predict \
-    --project-id keiba-prediction-1768734113 \
-    --model-path-multi  gs://.../lgbm_ranker_multi_20260615.txt \
-    --model-path-regression  gs://.../lgbm_regression_20260615.txt \
-    --model-path-classifier  gs://.../lgbm_classifier_20260615.txt \
-    --target-dates 2026-06-14 \
-    --output-csv predictions_20260614.csv \
-    --save-to-bq
-```
+バックテスト・戦略最適化も同じ指定ができる（`scripts/run_backtest.py`・`scripts/optimize_strategy.py` の
+`--model-path` は複数可。`--ensemble` で本番と同じ構成を GCS から選ぶ）。
 
 #### 主なオプション
 
 | オプション | 説明 | デフォルト |
 |---|---|---|
-| `--model-path-multi` | ranker_multi モデルパス（GCS URI / ローカル） | なし |
-| `--model-path-regression` | regression モデルパス | なし |
-| `--model-path-classifier` | classifier モデルパス | なし |
-| `--model-path` | 旧 LambdaRank モデルパス（後方互換） | なし |
+| `--model-path` | モデルパス（GCS URI / ローカル・複数可） | 必須 |
 | `--target-dates` | 推論対象日（複数指定可） | 実行日の週の土日 |
 | `--execution-date` | 実行日（target-dates 未指定時の基準） | 今日 |
 | `--output-csv` | CSV 出力パス | なし |
 | `--save-to-bq` | BigQuery に保存 | なし |
 | `--force-sql` | feature SQL を直接実行（BQ キャッシュ不使用） | なし |
-
-> **注意**: `--model-path-multi`, `--model-path-regression`, `--model-path-classifier` のうち少なくとも1つは必須。
 
 ---
 

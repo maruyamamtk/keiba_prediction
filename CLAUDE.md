@@ -56,7 +56,7 @@
 
 #### Prediction & Operation Layer 🔧 一部実装済み
 - 日次予測パイプライン（Cloud Schedulerからの自動推論・BQ/GCS保存） ✅ Issue #117
-  - `POST /api/v1/predict/daily`: `model_path` 未指定時はGCSから最新モデルを自動取得
+  - `POST /api/v1/predict/daily`: `model_path` 未指定時はGCSから最新モデルを自動取得（`ensemble.enabled: true` なら再学習版の平均・Issue #549）
   - `predictions.daily_predictions` テーブルへのUPSERT保存
   - GCS保存（`gs://{project}-keiba-predictions/{date}/predictions.csv`）
 - リアルタイムオッズスクレイパー ✅ Issue #131 → JRA公式（#505）→ **取得元の自動切り替え（Issue #547）**
@@ -161,6 +161,13 @@ GCSモデルは `lgbm_ranker_multi/` プレフィックス配下に保存され�
 - `config/model_config.yaml`: 設定ファイル（パラメータ、チューニング範囲）
 
 詳細は [src/models/README.md](./src/models/README.md) を参照してください。
+
+#### 5.1.3 再学習版のアンサンブル（Issue #549）
+- `src/models/ensemble.py`: 20260927 以降の再学習版から直近 `max_models` 本（既定3）の**校正後 `win_place_prob` を等重みで平均**する。設定は `config/model_config.yaml` の `ensemble` 節（`enabled`・`min_version`・`max_models`・`models`・`exclude`）
+- 推論（`predict_pipeline`）・バックテスト（`generate_predictions`）・戦略最適化・月次再学習のゲート判定が同じ `predict_ensemble` を使う。モデルが1本なら今までと同じ確率
+- `run_backtest.py`・`optimize_strategy.py` は `--model-path` を複数渡せる。`--ensemble` で本番と同じ構成を GCS から選ぶ
+- `daily_predictions.model_version` に使った版（例 `20260927+20261207`）を保存
+- 既定は `enabled: false`。**有効にするときはアンサンブル確率で戦略を再最適化してからデプロイ**する。検証結果は [docs/ensemble_issue549/README.md](./docs/ensemble_issue549/README.md)
 
 ### 5.2 モデル評価
 1. **NDCG@3**: ランキングの質を評価
