@@ -1512,6 +1512,50 @@ def _refresh_investment_decisions_for_race(
         return False
 
 
+def _alert_if_odds_stale(
+    project_id: str,
+    target_date: datetime.date,
+    until: datetime.datetime,
+    failed_races: list[dict],
+    send_line,
+) -> bool:
+    """
+    発走前のオッズが取れないレースが当日の閾値に達した tick で LINE に通知する（Issue #554）
+
+    件数の集計や通知に失敗しても購入は止めない（ログのみ）。
+
+    Returns:
+        通知した場合 True
+    """
+    from src.automation.data.odds_freshness import (
+        build_stale_odds_alert,
+        count_stale_odds_races,
+        crossed_alert_threshold,
+    )
+    from src.automation.data.odds_sources import DEFAULT_SOURCES
+
+    try:
+        stale_total = count_stale_odds_races(project_id, target_date, until)
+        logger.warning(
+            f"{target_date}: 発走前のオッズが取れないレース 当日{stale_total}件"
+            f"（今回の失敗 {len(failed_races)}件: {[r['race_id'] for r in failed_races]}）"
+        )
+        if not crossed_alert_threshold(stale_total, len(failed_races)):
+            return False
+        msg = build_stale_odds_alert(
+            target_date,
+            stale_total,
+            failed_races,
+            sources=os.environ.get("ODDS_SOURCES", DEFAULT_SOURCES),
+        )
+        logger.error(msg)
+        send_line(msg)
+        return True
+    except Exception as e:
+        logger.warning(f"{target_date}: 発走前のオッズの取得漏れの集計・通知に失敗: {e}", exc_info=True)
+        return False
+
+
 async def _purchase_pipeline_async(
     project_id: str,
     target_date: datetime.date,
@@ -1539,6 +1583,7 @@ async def _purchase_pipeline_async(
       3. 対象レースが0件なら skipped を返す
       4. 対象レースのオッズをリアルタイムスクレイピング（JRA公式・Issue #505）
          失敗時はフォールバック（既存の daily_odds を使用）
+         4b. 発走前のオッズが取れないレースが当日の閾値に達したら LINE 通知（Issue #554）
       5. [dry_run=False] 各レースについて、ログイン前に「購入する価値があるか」を軽くチェックする
          5a. 既に購入成功済み／要確認（need_confirmation）／処理中（in_progress・並行tick対策）
              なら二重購入防止のためスキップ
@@ -1653,8 +1698,10 @@ async def _purchase_pipeline_async(
     )
 
     # 3. 対象レースのオッズをリアルタイムスクレイピング
+    scrape_failed_races = []
     for race in target_races:
         race_id = race["race_id"]
+        success = False
         try:
             success = await asyncio.to_thread(
                 scrape_odds_for_race,
@@ -1672,6 +1719,20 @@ async def _purchase_pipeline_async(
             logger.warning(
                 f"race_id={race_id}: リアルタイムオッズ取得中に例外発生（フォールバック）: {e}"
             )
+        if not success:
+            scrape_failed_races.append(race)
+
+    # 3b. 発走前のオッズが取れないレースが当日 STALE_ODDS_ALERT_THRESHOLD 件に
+    #     達したら LINE に通知する（Issue #554）。取得元の拒否が続いても
+    #     気づけなかったため（2026-11-08・12-05・12-12）
+    if scrape_failed_races:
+        _alert_if_odds_stale(
+            project_id,
+            target_date,
+            until=now + datetime.timedelta(minutes=PURCHASE_CUTOFF_MINUTES_BEFORE_START + 5),
+            failed_races=scrape_failed_races,
+            send_line=_send_line,
+        )
 
     race_results = []
 

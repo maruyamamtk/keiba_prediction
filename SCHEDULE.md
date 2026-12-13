@@ -199,6 +199,7 @@ launchctl list | grep com.keiba.monthly-retrain      # 登録確認
    - 対象レースが0件の場合はそのまま終了（skipped）
 3. 対象レースの最新オッズを取得元の優先順（Yahoo→JRA）にリアルタイム取得 → `predictions.daily_odds` に上書き保存
    - 失敗時はフォールバック（既存の `daily_odds` を使用）
+   - 取得に失敗したレースがあった tick では、当日「発走前のオッズが取れないまま購入の判断に進んだレース」（`daily_odds` の最後の取得が発走10分前より前、またはオッズなし）を数え、`STALE_ODDS_ALERT_THRESHOLD`（3件）に達したら LINE に一度だけ通知する（`src/automation/data/odds_freshness.py`・Issue #554。2026-11-08・12-05・12-12 は取得元の拒否が何時間も続いたのに気づけなかった）
 4. [dry_run=false] 対象レースごとに、既に処理済み・処理中でなく、
    `_refresh_investment_decisions_for_race()` で最新オッズを反映した上で
    推奨馬券が1件以上ある場合のみ「購入対象」とする
