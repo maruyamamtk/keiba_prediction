@@ -20,8 +20,13 @@ def _result(tmp_path, auc):
                                 "test_from": "2026-07-11", "test_to": "2026-12-05"}}
 
 
+# 単体モデルの流れを確かめるテストは、config の ensemble.enabled によらず無効で動かす（Issue #549）
+SINGLE_CONFIG = {**M.load_config(), "ensemble": {"enabled": False}}
+
+
 def _run(tmp_path, auc, recovery, extra=()):
-    with patch.object(M, "train_pipeline", return_value=_result(tmp_path, auc)) as tp, \
+    with patch.object(M, "load_config", return_value=SINGLE_CONFIG), \
+         patch.object(M, "train_pipeline", return_value=_result(tmp_path, auc)) as tp, \
          patch.object(M, "upload_model_to_gcs", return_value="gs://b/m.txt") as up, \
          patch.object(M, "run_full_strategy_backtest_pipeline",
                       return_value=(None, {"recovery_rate": recovery, "total_bets": 300})), \
@@ -82,6 +87,7 @@ def test_ensure_docker_fails_when_never_ready():
 
 def test_deploy_checks_docker_first(tmp_path):
     with patch.object(M, "_docker_ready", return_value=True) as ready, \
+         patch.object(M, "load_config", return_value=SINGLE_CONFIG), \
          patch.object(M, "train_pipeline", return_value=_result(tmp_path, 0.80)), \
          patch.object(M, "upload_model_to_gcs", return_value="gs://b/m.txt"), \
          patch.object(M, "run_full_strategy_backtest_pipeline",
