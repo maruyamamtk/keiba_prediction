@@ -44,9 +44,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.backtest.metrics import compute_metrics
 from src.backtest.strategy_optimizer import StrategyOptimizer
+from src.models.ensemble import cli_model_paths, load_rankers, predict_ensemble
 from src.models.predict import resolve_model_path
-from src.models.lgbm_ranker_multi import LGBMRankerMulti
-from src.models.predict import apply_model_calibration
 from src.models.train import (
     build_feature_matrix,
     load_config,
@@ -399,7 +398,7 @@ def fetch_combo_odds(
 def generate_predictions(
     features_df: pd.DataFrame,
     results_df: pd.DataFrame,
-    model_path: str,
+    model_path: str | list[str],
     config: dict,
 ) -> pd.DataFrame:
     """
@@ -408,25 +407,16 @@ def generate_predictions(
     Args:
         features_df: 特徴量 DataFrame
         results_df: 着順 DataFrame (race_id, horse_id, finish_position)
-        model_path: モデルファイルパス
+        model_path: モデルファイルのローカルパス。リストなら校正後の確率を平均する
+            （本番の predict_pipeline と同じ src/models/ensemble.py を使う・Issue #549）
         config: 設定辞書
 
     Returns:
         予測結果 DataFrame (race_id, race_date, horse_id, horse_number,
                              win_place_prob, finish_position, odds_yesterday 等)
     """
-    data_config = config["data"]
-
-    ranker = LGBMRankerMulti()
-    ranker.load(model_path)
-
-    X = build_feature_matrix(
-        features_df,
-        exclude_columns=data_config["exclude_columns"],
-        categorical_columns=data_config.get("categorical_columns", []),
-    )
-
-    scores = ranker.predict(X)
+    model_paths = [model_path] if isinstance(model_path, str) else list(model_path)
+    rankers = load_rankers(model_paths, project_id="", tmp_dir="")
 
     result_df = features_df[
         ["race_id", "race_date", "horse_id", "horse_number"]
@@ -436,12 +426,10 @@ def generate_predictions(
         if col in features_df.columns:
             result_df[col] = features_df[col]
 
-    result_df["pred_score"] = scores
-
-    # モデル保存済みの校正器（meta.json）を適用して win_place_prob を算出する。
-    # 本番予測パス（predict.py）と同一の校正器を使うことで、最適化したパラメータが
-    # 本番の確率分布と一致することを保証する（Issue #417）。
-    result_df = apply_model_calibration(result_df, ranker)
+    # モデル保存済みの校正器（meta.json）を適用して win_place_prob を算出し、2本以上なら平均する。
+    # 本番予測パス（predict.py）と同一の関数を使うことで、最適化したパラメータが
+    # 本番の確率分布と一致することを保証する（Issue #417・#549）。
+    result_df = result_df.join(predict_ensemble(features_df, rankers, config))
 
     # 着順の付与
     if len(results_df) > 0:
@@ -651,7 +639,7 @@ def _fetch_all_payouts(
 
 def run_full_strategy_backtest_pipeline(
     project_id: str,
-    model_path: str,
+    model_path: str | list[str],
     start_date: datetime.date,
     end_date: datetime.date,
     config: dict,
@@ -685,7 +673,7 @@ def run_full_strategy_backtest_pipeline(
 
     Args:
         project_id: GCP プロジェクト ID
-        model_path: 学習済みモデルのローカルパス
+        model_path: 学習済みモデルのパス（ローカルまたは gs://）。リストならアンサンブル（Issue #549）
         start_date: バックテスト開始日
         end_date: バックテスト終了日
         config: モデル設定辞書
@@ -736,7 +724,8 @@ def run_full_strategy_backtest_pipeline(
 
     # 2. GCS URI の場合はモデルをローカルにダウンロード
     # meta.json（校正器）も一緒に落とす。.txt だけだと校正なしの確率になる（Issue #525）
-    local_model_path = resolve_model_path(model_path, project_id)
+    model_paths = [model_path] if isinstance(model_path, str) else list(model_path)
+    local_model_path = [resolve_model_path(p, project_id) for p in model_paths]
 
     # 3. 予測生成
     predictions_df = generate_predictions(
@@ -835,8 +824,15 @@ def main() -> int:
     )
     parser.add_argument(
         "--model-path",
-        required=True,
-        help="学習済みモデルファイルパス（ローカル）",
+        nargs="+",
+        default=None,
+        help="学習済みモデルファイルパス（ローカルまたは gs://）。複数渡すと校正後の複勝率を平均する（Issue #549）",
+    )
+    parser.add_argument(
+        "--ensemble",
+        action="store_true",
+        help="本番と同じ決め方（config の ensemble 節）で GCS からモデルを選び、複勝率を平均する。"
+             "--model-path を併せて渡すと、GCS にまだない候補として加える（Issue #549）",
     )
     parser.add_argument(
         "--start-date",
@@ -965,9 +961,11 @@ def main() -> int:
     gamma = float(strategy_cfg.get("gamma", 1.0))
     use_harville = bool(strategy_cfg.get("use_harville", False))
 
+    model_paths = cli_model_paths(args.model_path, args.ensemble, args.project_id, config)
+
     print(f"\nバックテスト設定:")
     print(f"  期間:                          {start_date} ~ {end_date}")
-    print(f"  モデル:                        {args.model_path}")
+    print(f"  モデル:                        {model_paths}")
     print(f"  初期資金:                      ¥{args.initial_capital:,.0f}")
     print(f"  expected_return_threshold:     {expected_return_threshold}")
     print(f"  top_n:                         {top_n}")
@@ -981,7 +979,7 @@ def main() -> int:
 
     history_df, metrics = run_full_strategy_backtest_pipeline(
         project_id=args.project_id,
-        model_path=args.model_path,
+        model_path=model_paths,
         start_date=start_date,
         end_date=end_date,
         config=config,

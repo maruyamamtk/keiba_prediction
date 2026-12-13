@@ -133,13 +133,17 @@
 4. ホールドアウト（OOS）検証（test期間の後半60日・真に未見データ） → **品質ゲート②**: 回収率≥95%
 5. デプロイ（`build_and_push.sh` → `deploy_cloud_run.sh`）
 
+`config/model_config.yaml` の `ensemble.enabled` が true のとき（Issue #549）は、ステップ2の後に test 期間で
+①新モデル単体 ②既存の構成 ③新モデルを加えた構成（20260927 以降の直近 `max_models` 本）を校正後の平均確率で評価してログに残し、
+ゲート①とステップ3・4（戦略最適化・ゲート②）を③で行う。既定（false）は新モデル単体で判定する。
+
 test期間はモデルの学習・検証（Early Stopping・ハイパーパラメータ選定）のどちらにも
 一切使われていないため、モデルの汎化性能評価（ゲート①）と戦略パラメータ最適化・
 ホールドアウト検証（ゲート②）の両方に安全に使い回せる（「モデル選択リーク」を回避）。
 いずれかのステップ失敗・ゲート不合格で**即停止しデプロイしない**。
 結果は LINE（`LINE_NOTIFY_TO`設定時）と macOS 通知で報告し、ログは `logs/monthly_retrain_YYYYMM.log` に残る。
 保存先: `gs://{PROJECT_ID}-keiba-models/lgbm_ranker_multi/{YYYYMMDD}/…txt`。
-翌 `race-day-predict`（AM 8:00）が GCS 最新モデルを自動選択して予測に使う。
+翌 `race-day-predict`（AM 8:00）が GCS 最新モデル（`ensemble.enabled` なら直近 `max_models` 本の平均）を自動選択して予測に使う。
 
 #### 手動実行・検証
 

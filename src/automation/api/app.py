@@ -749,6 +749,7 @@ def _run_predict(
         save_predictions_to_bq,
         save_predictions_to_gcs,
     )
+    from src.models.ensemble import load_ensemble_settings, resolve_production_model_paths
     from src.models.train import load_config
 
     # model_path が None の場合のみ GCS から最新モデルの gs:// URI を解決する。
@@ -757,11 +758,18 @@ def _run_predict(
     # predict_pipeline 側（_download_model_from_gcs）に一元化する。ここで先に
     # ローカル .txt へ解決してしまうと meta.json が落とされず校正器が適用されない
     # （no metadata）不具合になるため、URI のまま委譲する。
-    resolved_model_path = (
-        model_path if model_path is not None else _get_latest_model_from_gcs(project_id)
-    )
-
+    # model_path を省略したときの構成は config の ensemble 節で決まる（Issue #549）。
+    # 無効なら従来どおり GCS の最新1本、有効なら 20260927 以降の直近 max_models 本の平均。
     config = load_config()
+    if model_path is not None:
+        resolved_model_path = model_path
+    elif load_ensemble_settings(config).enabled:
+        resolved_model_path = resolve_production_model_paths(
+            project_id, config, bucket_suffix=config["gcs"]["bucket_suffix"]
+        )
+    else:
+        resolved_model_path = _get_latest_model_from_gcs(project_id)
+
     result_df = predict_pipeline(
         project_id=project_id,
         execution_date=_today_jst(),
