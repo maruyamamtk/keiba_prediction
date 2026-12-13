@@ -48,6 +48,7 @@ from scripts.run_backtest import (
     _load_strategy_config,
 )
 from src.backtest.strategy_optimizer import StrategyOptimizer
+from src.models.ensemble import cli_model_paths
 from src.models.predict import resolve_model_path
 from src.models.train import load_config
 
@@ -62,14 +63,15 @@ STRATEGY_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "strateg
 
 
 def _load_model_and_predict(
-    model_path: str,
+    model_path: str | list[str],
     features_df: pd.DataFrame,
     results_df: pd.DataFrame,
     project_id: str,
 ) -> pd.DataFrame:
-    """モデルで予測を行い pred_score・win_place_prob・着順を含む DataFrame を返す"""
+    """モデル（リストならアンサンブル・Issue #549）で予測を行い pred_score・win_place_prob・着順を含む DataFrame を返す"""
     # gs:// は meta.json（校正器）ごとダウンロードする。.txt だけだと校正なしの確率になる（Issue #525）
-    model_path = resolve_model_path(model_path, project_id)
+    paths = [model_path] if isinstance(model_path, str) else list(model_path)
+    model_path = [resolve_model_path(p, project_id) for p in paths]
 
     config = load_config()
     predictions_df = generate_predictions(
@@ -85,7 +87,7 @@ def _load_model_and_predict(
 
 def build_optimizer_inputs(
     project_id: str,
-    model_path: str,
+    model_path: str | list[str],
     start_date: datetime.date,
     end_date: datetime.date,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
@@ -216,7 +218,15 @@ def main() -> None:
         description="投資戦略パラメータ最適化（Optunaベイズ最適化）"
     )
     parser.add_argument("--project-id", default=os.environ.get("GCP_PROJECT_ID"))
-    parser.add_argument("--model-path", required=True, help="モデルパス（ローカルまたは gs://）")
+    parser.add_argument(
+        "--model-path", nargs="+", default=None,
+        help="モデルパス（ローカルまたは gs://）。複数渡すと校正後の複勝率を平均する（Issue #549）",
+    )
+    parser.add_argument(
+        "--ensemble", action="store_true",
+        help="本番と同じ決め方（config の ensemble 節）で GCS からモデルを選び、複勝率を平均する。"
+             "--model-path を併せて渡すと、GCS にまだない候補として加える（Issue #549）",
+    )
     parser.add_argument("--start-date", required=True, help="最適化期間開始日（YYYY-MM-DD）")
     parser.add_argument("--end-date", required=True, help="最適化期間終了日（YYYY-MM-DD）")
     parser.add_argument(
@@ -307,8 +317,10 @@ def main() -> None:
     logger.info(f"評価指標: {args.metric}, 試行回数: {args.n_trials}, タイムアウト: {args.timeout}s")
 
     try:
+        model_paths = cli_model_paths(args.model_path, args.ensemble, args.project_id, load_config())
+        logger.info(f"モデル: {model_paths}")
         predictions_df, payouts_df, combo_odds_df = build_optimizer_inputs(
-            args.project_id, args.model_path, start_date, end_date
+            args.project_id, model_paths, start_date, end_date
         )
     except ValueError as e:
         logger.error(str(e))

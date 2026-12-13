@@ -137,3 +137,13 @@ evaluation:
     - "recall@3"
     - "auc"
 
+
+# 再学習版モデルの複勝率アンサンブル（Issue #549・src/models/ensemble.py）
+# model_path を省略した本番推論・月次再学習のゲート判定・--ensemble 指定のバックテストと戦略最適化で使う。
+# 有効にするときは「アンサンブル確率で戦略パラメータを再最適化 → デプロイ」をセットで行う。
+ensemble:
+  enabled: false
+  min_version: "20260927"   # これより前の版は使わない（#496 以前の特徴量・校正の違い）
+  max_models: 3             # 新しい順に最大何本を平均するか（等重み）
+  models: []                # 版（YYYYMMDD）を並べると、それだけを使う（上の2つより優先）
+  exclude: []               # 使わない版（YYYYMMDD）

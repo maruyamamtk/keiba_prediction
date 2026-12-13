@@ -1,5 +1,5 @@
 """
-LightGBM LambdaRank 推論スクリプト（LGBMRankerMulti 単一モデル構成）
+LightGBM LambdaRank 推論スクリプト（LGBMRankerMulti・再学習版のアンサンブルにも対応 Issue #549）
 
 Usage:
     python src/models/predict.py --project-id <PROJECT_ID> --model-path <MODEL_PATH>
@@ -31,6 +31,7 @@ from src.models.calibration import (  # noqa: F401
     apply_model_calibration,
     normalize_win_place_prob,
 )
+from src.models.ensemble import load_rankers, predict_ensemble
 from src.models.lgbm_ranker_multi import LGBMRankerMulti
 from src.models.train import (
     CONFIG_PATH,
@@ -327,18 +328,19 @@ def predict_pipeline(
     project_id: str,
     execution_date: datetime.date,
     config: dict,
-    model_path: str | None = None,
+    model_path: str | list[str] | None = None,
     target_dates: list[datetime.date] | None = None,
     force_sql: bool = False,
 ) -> pd.DataFrame:
     """
-    LGBMRankerMulti 単一モデルによる推論パイプラインを実行する。
+    LGBMRankerMulti（1本または再学習版のアンサンブル）による推論パイプラインを実行する。
 
     Args:
         project_id: GCPプロジェクトID
         execution_date: 実行日（target_dates未指定時に週の土日を算出する基準日）
         config: 設定辞書
-        model_path: LGBMRankerMulti モデルファイルパス（ローカルまたは GCS URI）
+        model_path: LGBMRankerMulti モデルファイルパス（ローカルまたは GCS URI）。
+            リストを渡すと各モデルの校正後確率を平均する（Issue #549・src/models/ensemble.py）
         target_dates: 推論対象日のリスト。未指定の場合は execution_date の週の土日。
         force_sql: True の場合は training_data を参照せず full feature SQL を実行する
 
@@ -348,10 +350,10 @@ def predict_pipeline(
     if model_path is None:
         raise ValueError("model_path を指定してください。")
 
-    data_config = config["data"]
+    model_paths = [model_path] if isinstance(model_path, str) else list(model_path)
 
     with tempfile.TemporaryDirectory() as tmp_dir:
-        ranker = _load_model(LGBMRankerMulti, project_id, model_path, tmp_dir)
+        rankers = load_rankers(model_paths, project_id, tmp_dir)
 
         if target_dates is None:
             saturday, sunday = compute_week_boundaries(execution_date)
@@ -367,12 +369,6 @@ def predict_pipeline(
             logger.warning("推論対象データがありません")
             return pd.DataFrame()
 
-        X = build_feature_matrix(
-            df,
-            exclude_columns=data_config["exclude_columns"],
-            categorical_columns=data_config.get("categorical_columns", []),
-        )
-
         result_df = df[
             ["race_id", "race_date", "horse_id", "horse_number", "horse_name"]
         ].copy()
@@ -384,11 +380,9 @@ def predict_pipeline(
         if "course_type" in df.columns:
             result_df["course_type"] = df["course_type"]
 
-        result_df["pred_score"] = ranker.predict(X)
-
-        # キャリブレーションを適用（アイソトニック→温度→T=1.0）。バックテスト
-        # （run_backtest.py）と同一の共通関数を使い win_place_prob を一致させる（Issue #417）。
-        result_df = apply_model_calibration(result_df, ranker)
+        # 各モデルに校正器（アイソトニック→温度→T=1.0）を適用し、2本以上なら確率を平均する。
+        # バックテスト（run_backtest.py）と同一の関数を使い win_place_prob を一致させる（Issue #417・#549）。
+        result_df = result_df.join(predict_ensemble(df, rankers, config))
 
         result_df["pred_rank"] = result_df.groupby("race_id")["pred_score"].rank(
             ascending=False, method="min"
@@ -461,6 +455,10 @@ def save_predictions_to_bq(
         if col in result_df.columns:
             save_columns.append(col)
             break
+
+    # 使ったモデルの版（アンサンブルなら 20260927+20261207・Issue #549）
+    if "model_version" in result_df.columns:
+        save_columns.append("model_version")
 
     available_columns = [c for c in save_columns if c in result_df.columns]
     save_df = result_df[available_columns].copy()
@@ -641,8 +639,10 @@ def main():
     )
     parser.add_argument(
         "--model-path",
+        nargs="+",
         default=None,
-        help="LGBMRankerMulti モデルファイルパス（ローカルまたは GCS URI）",
+        help="LGBMRankerMulti モデルファイルパス（ローカルまたは GCS URI）。"
+             "複数渡すと校正後の複勝率を平均する（Issue #549）",
         required=True,
     )
     parser.add_argument(

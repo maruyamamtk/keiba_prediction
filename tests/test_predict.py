@@ -143,6 +143,30 @@ class TestPredictPipeline:
 
     @patch("src.models.predict.fetch_race_results")
     @patch("src.models.predict.fetch_prediction_data")
+    def test_predict_pipeline_accepts_model_list(self, mock_fetch, mock_race_results, trained_model_path, mock_predict_df):
+        """model_path にリストを渡せること。1本のリストは文字列で渡したときと同じ結果になる（Issue #549）"""
+        mock_fetch.return_value = mock_predict_df
+        mock_race_results.return_value = pd.DataFrame(columns=["race_id", "horse_id", "finish_position"])
+        config = {"data": {"exclude_columns": [
+            "race_id", "horse_id", "race_date", "target_place", "finish_position",
+            "venue_code", "jockey_id", "trainer_id", "created_at", "race_number",
+        ], "categorical_columns": ["course_type", "track_condition"]}}
+        kwargs = dict(project_id="p", execution_date=datetime.date(2026, 2, 13), config=config)
+
+        single = predict_pipeline(model_path=trained_model_path, **kwargs)
+        as_list = predict_pipeline(model_path=[trained_model_path], **kwargs)
+        pd.testing.assert_frame_equal(single, as_list)
+        assert single["model_version"].unique().tolist() == ["model"]
+
+        both = predict_pipeline(model_path=[trained_model_path, trained_model_path], **kwargs)
+        key = ["race_id", "horse_id"]
+        np.testing.assert_allclose(
+            both.sort_values(key)["win_place_prob"], single.sort_values(key)["win_place_prob"]
+        )
+        assert both["model_version"].unique().tolist() == ["model+model"]
+
+    @patch("src.models.predict.fetch_race_results")
+    @patch("src.models.predict.fetch_prediction_data")
     def test_predict_pipeline_with_target_dates(
         self, mock_fetch, mock_race_results, trained_model_path, mock_predict_df
     ):
@@ -362,6 +386,17 @@ class TestSavePredictionsToBQ:
                     mock_client.query.return_value = mock_query_job
                     mock_client.delete_table.return_value = None
                     yield mock_client
+
+    def test_save_predictions_includes_model_version(self, sample_result_df, mock_bq_client):
+        """使ったモデルの版（Issue #549）を model_version に保存し、モデルごとの確率列は BQ に送らないこと"""
+        df = sample_result_df.assign(
+            model_version="20260927+20261207", prob_20260927=0.5, prob_20261207=0.5
+        )
+        save_predictions_to_bq(result_df=df, project_id="test-project")
+
+        saved = mock_bq_client.load_table_from_dataframe.call_args[0][0]
+        assert saved["model_version"].tolist() == ["20260927+20261207"] * 3
+        assert "prob_20260927" not in saved.columns
 
     def test_save_predictions_success(self, sample_result_df, mock_bq_client):
         """正常にBigQuery保存が呼び出されること"""
