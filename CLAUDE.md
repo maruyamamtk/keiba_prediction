@@ -167,7 +167,7 @@ GCSモデルは `lgbm_ranker_multi/` プレフィックス配下に保存され�
 - 推論（`predict_pipeline`）・バックテスト（`generate_predictions`）・戦略最適化・月次再学習のゲート判定が同じ `predict_ensemble` を使う。モデルが1本なら今までと同じ確率
 - `run_backtest.py`・`optimize_strategy.py` は `--model-path` を複数渡せる。`--ensemble` で本番と同じ構成を GCS から選ぶ
 - `daily_predictions.model_version` に使った版（例 `20260927+20261207`）を保存
-- 既定は `enabled: false`。**有効にするときはアンサンブル確率で戦略を再最適化してからデプロイ**する。検証結果は [docs/ensemble_issue549/README.md](./docs/ensemble_issue549/README.md)
+- **2026-12-13 から `enabled: true`**（20260927+20261207 の平均）。購入ルールの数値は #550 の検証で据え置きと決めた（未見期間で 101.4%）。構成が変わる設定変更は、アンサンブル確率で戦略を確かめてからデプロイする。検証結果は [docs/ensemble_issue549/README.md](./docs/ensemble_issue549/README.md)・[docs/purchase_volume_issue550/README.md](./docs/purchase_volume_issue550/README.md)
 
 ### 5.2 モデル評価
 1. **NDCG@3**: ランキングの質を評価

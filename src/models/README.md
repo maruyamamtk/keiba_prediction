@@ -271,7 +271,7 @@ done
 
 | キー | 既定 | 説明 |
 |------|------|------|
-| `enabled` | false | false: API の `model_path` 省略時は GCS の最新1本。true: 下の条件で選んだ版の平均 |
+| `enabled` | false（2026-12-13 から設定は true） | false: API の `model_path` 省略時は GCS の最新1本。true: 下の条件で選んだ版の平均 |
 | `min_version` | "20260927" | これより前の版は使わない |
 | `max_models` | 3 | 新しい順に何本使うか |
 | `models` | [] | 版を並べるとそれだけ使う（上の2つより優先） |
