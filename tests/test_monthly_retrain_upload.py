@@ -90,3 +90,83 @@ def test_deploy_checks_docker_first(tmp_path):
          patch.object(sys, "argv", ["monthly_retrain.py", "--project-id", "p"]):
         assert M.main() == 0
     assert ready.called
+
+
+# --- アンサンブル（Issue #549） ---
+OLD = "gs://b/lgbm_ranker_multi/20260927/lgbm_ranker_multi_20260927.txt"
+
+
+def _run_ensemble(tmp_path, ens_auc, extra=()):
+    config = {**M.load_config(), "ensemble": {"enabled": True, "max_models": 3}}
+    new_path = str(tmp_path / "lgbm_ranker_multi_20261207.txt")
+    m = {"ndcg@5": 0.66, "recall@5": 0.7, "ndcg@3": 0.55, "recall@3": 0.52, "auc": ens_auc}
+    market = {"ndcg@5": 0.64, "recall@5": 0.69, "ndcg@3": 0.53, "recall@3": 0.5}
+
+    def fake_resolve(project_id, cfg, bucket_suffix="keiba-models", extra_paths=None):
+        return [OLD, *(extra_paths or [])]
+
+    with patch.object(M, "load_config", return_value=config), \
+         patch.object(M, "resolve_production_model_paths", side_effect=fake_resolve), \
+         patch.object(M, "evaluate_model_sets",
+                      return_value=({"新モデル単体": {**m, "auc": 0.80}, "新を加えた構成": m, "既存の構成": m}, market)) as ev, \
+         patch.object(M, "train_pipeline", return_value=_result(tmp_path, 0.80)), \
+         patch.object(M, "upload_model_to_gcs", return_value="gs://b/m.txt") as up, \
+         patch.object(M, "run_full_strategy_backtest_pipeline",
+                      return_value=(None, {"recovery_rate": 120.0, "total_bets": 300})) as bt, \
+         patch.object(M, "run_cmd") as rc, patch.object(M, "notify"), patch.object(M, "ensure_docker"), \
+         patch.object(sys, "argv", ["monthly_retrain.py", "--project-id", "p", *extra]):
+        try:
+            code = M.main()
+        except SystemExit as e:
+            code = e.code
+    return code, ev, up, bt, rc, new_path
+
+
+def test_ensemble_gates_use_production_set(tmp_path):
+    code, ev, up, bt, rc, new_path = _run_ensemble(tmp_path, 0.80, ["--reoptimize-strategy"])
+    assert code == 0 and up.called
+    sets = ev.call_args.args[1]
+    assert sets["新モデル単体"] == [new_path]
+    assert sets["新を加えた構成"] == [OLD, new_path]
+    assert sets["既存の構成"] == [OLD]
+    assert bt.call_args.kwargs["model_path"] == [OLD, new_path]  # ゲート②も本番の構成
+    opt = next(c.args[0] for c in rc.call_args_list if "scripts/optimize_strategy.py" in c.args[0])
+    i = opt.index("--model-path")
+    assert opt[i + 1:i + 3] == [OLD, new_path]
+
+
+def test_ensemble_gate1_fails_on_ensemble_metrics(tmp_path):
+    """新モデル単体が合格でも、本番の構成の指標が基準未満なら止める"""
+    code, _, up, _, _, _ = _run_ensemble(tmp_path, 0.70)
+    assert code != 0 and not up.called
+
+
+def test_evaluate_model_sets_uses_calibrated_mean_prob(tmp_path):
+    import datetime
+
+    import numpy as np
+    import pandas as pd
+
+    from tests.test_ensemble import _train_model
+
+    paths = [_train_model(tmp_path, "20260927", 1), _train_model(tmp_path, "20261207", 2)]
+    rng = np.random.default_rng(0)
+    rows = []
+    for r in range(20):
+        for h in range(1, 11):
+            rows.append({"race_id": f"R{r:02d}", "race_date": "2026-11-01", "horse_id": f"H{r}_{h}",
+                         "horse_number": h, "base_odds": float(h * 2), "feature_a": rng.normal(),
+                         "feature_b": rng.normal(), "feature_c": rng.normal()})
+    feats = pd.DataFrame(rows)
+    res = feats[["race_id", "horse_id"]].assign(finish_position=feats["horse_number"])
+    config = {"data": {"exclude_columns": ["race_id", "horse_id", "race_date", "horse_number", "base_odds"],
+                       "categorical_columns": []}}
+    with patch.object(M, "fetch_historical_features", return_value=feats), \
+         patch.object(M, "fetch_historical_results", return_value=res), \
+         patch.object(M, "resolve_model_path", side_effect=lambda p, _pid: p):
+        got, market = M.evaluate_model_sets(
+            "p", {"a": paths[:1], "ab": paths}, datetime.date(2026, 11, 1), datetime.date(2026, 11, 1), config,
+        )
+    assert set(got) == {"a", "ab"} and got["a"]["num_races"] == 20
+    assert market["ndcg@5"] == 1.0  # 基準オッズ順＝着順のデータなので市場は満点
+    assert 0.0 <= got["ab"]["auc"] <= 1.0

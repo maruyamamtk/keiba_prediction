@@ -34,6 +34,14 @@
   安全に使い回せる。optimize_strategy.py 自身のdocstringが定める「学習・検証期間に
   含まれない日付を指定すること」というOOS原則にも、この設計で整合する。
 
+アンサンブル（Issue #549）:
+  config/model_config.yaml の ensemble.enabled が true のときは、本番で使う構成
+  （GCS の 20260927 以降のモデル＋今回のモデルから直近 max_models 本）の平均確率で判定する。
+  ステップ2の後に test 期間で ①新モデル単体 ②既存の構成 ③新モデルを加えた構成 を評価してログに残し、
+  ゲート①は③で、ステップ3・4（戦略最適化・ホールドアウト）も③の確率で行う。
+  古いモデルは新モデルの test 期間を学習に使っていないので、この比較は公平になる。
+  無効（既定）のときは今までどおり新モデル単体で判定する。
+
 背景: 旧 weekly-model-retrain（Cloud Run Job）は毎週 OOM でサイレント失敗していたため廃止し、
 本フローに移行した。校正器はモデル meta.json に保存され本番予測で適用される（PR #421 と整合）。
 
@@ -60,10 +68,21 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.run_backtest import (  # noqa: E402
     _load_strategy_config,
+    fetch_historical_features,
+    fetch_historical_results,
+    generate_predictions,
     run_full_strategy_backtest_pipeline,
 )
+from src.models.ensemble import (  # noqa: E402
+    ensemble_label,
+    load_ensemble_settings,
+    resolve_production_model_paths,
+)
+from src.models.predict import resolve_model_path  # noqa: E402
 from src.models.train import (  # noqa: E402
+    compute_market_metrics,
     compute_validation_boundaries,
+    evaluate_predictions,
     load_config,
     train_pipeline,
     upload_model_to_gcs,
@@ -194,6 +213,43 @@ def evaluate_gate1(metrics: dict, market_metrics: dict | None, args: argparse.Na
     return passed, summary
 
 
+def evaluate_model_sets(
+    project_id: str,
+    model_sets: dict[str, list[str]],
+    start_date: datetime.date,
+    end_date: datetime.date,
+    config: dict,
+) -> tuple[dict[str, dict], dict | None]:
+    """期間内の各モデル構成を、校正後の平均確率（本番の win_place_prob）で評価する（Issue #549）
+
+    Returns:
+        ({構成名: evaluate_predictions の指標}, 市場ベースライン（基準オッズ順）の指標)
+    """
+    features_df = fetch_historical_features(
+        project_id=project_id, dataset="features", table="training_data",
+        start_date=start_date, end_date=end_date,
+    )
+    results_df = fetch_historical_results(project_id, start_date, end_date)
+    local = {p: resolve_model_path(p, project_id) for paths in model_sets.values() for p in paths}
+
+    results: dict[str, dict] = {}
+    market = None
+    for name, paths in model_sets.items():
+        pred = generate_predictions(features_df, results_df, [local[p] for p in paths], config)
+        pred = pred.merge(
+            features_df[["race_id", "horse_number", "base_odds"]], on=["race_id", "horse_number"], how="left",
+        )
+        groups = pred.groupby("race_id", sort=False).size().tolist()
+        results[name] = evaluate_predictions(
+            y_true_positions=pred["finish_position"].fillna(0).values.astype(int),
+            y_pred=pred["win_place_prob"].to_numpy(dtype=float),
+            groups=groups,
+        )
+        if market is None:
+            market = compute_market_metrics(pred, groups)
+    return results, market
+
+
 def main() -> int:
     load_dotenv(PROJECT_ROOT / ".env")
 
@@ -260,6 +316,8 @@ def main() -> int:
     # --- ステップ2: 学習（train/valid/test3分割・リフィット・Optunaチューニング・GCSアップロード） ---
     logger.info("[2/5] モデル学習 train_pipeline(tune=True)")
     config = load_config()
+    ensemble_enabled = load_ensemble_settings(config).enabled
+    logger.info(f"アンサンブル（Issue #549）: {'有効' if ensemble_enabled else '無効（新モデル単体で判定）'}")
     if args.dry_run:
         logger.info(
             f"[dry-run] train_pipeline(project_id={args.project_id}, tune=True, "
@@ -267,6 +325,7 @@ def main() -> int:
         )
         gcs_uri = f"gs://{args.project_id}-keiba-models/lgbm_ranker_multi/{date_str}/lgbm_ranker_multi_{date_str}.txt"
         model_path = f"models/lgbm_ranker_multi_{date_str}.txt"
+        production_paths = [model_path]
         metrics = {"ndcg@5": 0.0, "recall@5": 0.0, "ndcg@3": 0.0, "recall@3": 0.0, "auc": 0.0}
         # dry-runではモデルを学習しないため、train_pipeline内部と全く同じ関数
         # （compute_validation_boundaries）で検証期間・test期間を再現する
@@ -299,6 +358,7 @@ def main() -> int:
             skip_gcs_upload=True,
         )
         model_path = result["model_path"]
+        production_paths = [model_path]
         gcs_uri = f"gs://{args.project_id}-keiba-models/lgbm_ranker_multi/{date_str}/lgbm_ranker_multi_{date_str}.txt"
         metrics = result["metrics"]
         training_period = result["training_period"]
@@ -315,8 +375,36 @@ def main() -> int:
             f"overfit_gap(train-test)={result['overfit_gap']}"
         )
 
-        # --- 品質ゲート①（test期間で評価したリフィットモデルの指標） ---
-        gate1, summary = evaluate_gate1(metrics, result.get("market_metrics"), args)
+        # --- 本番で使う構成（アンサンブル・Issue #549） ---
+        gate_metrics, gate_market = metrics, result.get("market_metrics")
+        if ensemble_enabled:
+            bucket_suffix = config["gcs"]["bucket_suffix"]
+            production_paths = resolve_production_model_paths(
+                args.project_id, config, bucket_suffix=bucket_suffix, extra_paths=[model_path],
+            )
+            model_sets = {"新モデル単体": [model_path], "新を加えた構成": production_paths}
+            try:  # 今の本番の構成（GCS に対象の版がまだなければ比較しない）
+                model_sets["既存の構成"] = resolve_production_model_paths(
+                    args.project_id, config, bucket_suffix=bucket_suffix,
+                )
+            except FileNotFoundError as exc:
+                logger.warning(f"既存の構成を評価できません: {exc}")
+            set_metrics, gate_market = evaluate_model_sets(
+                args.project_id, model_sets,
+                datetime.date.fromisoformat(training_period["test_from"]),
+                min(datetime.date.fromisoformat(training_period["test_to"]), today),
+                config,
+            )
+            for name, m in set_metrics.items():
+                logger.info(
+                    f"test期間の評価（校正後確率）{name} {ensemble_label(model_sets[name])}: "
+                    f"NDCG@5={m['ndcg@5']:.4f} AUC={m['auc']:.4f} Recall@5={m['recall@5']:.4f}"
+                )
+            gate_metrics = set_metrics["新を加えた構成"]
+            logger.info(f"ゲート①・②は本番の構成 {ensemble_label(production_paths)} で判定する")
+
+        # --- 品質ゲート①（test期間で評価した、本番で使う構成の指標） ---
+        gate1, summary = evaluate_gate1(gate_metrics, gate_market, args)
         if not gate1:
             fail(
                 "品質ゲート①不合格（モデル劣化）→ デプロイ中止",
@@ -369,7 +457,7 @@ def main() -> int:
     optimize_cmd = [
         py, "scripts/optimize_strategy.py",
         "--project-id", args.project_id,
-        "--model-path", model_path,
+        "--model-path", *production_paths,
         "--start-date", optimize_start.isoformat(),
         "--end-date", optimize_end.isoformat(),
         "--n-trials", str(args.n_trials),
@@ -394,7 +482,7 @@ def main() -> int:
         strat = _load_strategy_config()
         _, bt_metrics = run_full_strategy_backtest_pipeline(
             project_id=args.project_id,
-            model_path=model_path,
+            model_path=production_paths,
             start_date=holdout_start,
             end_date=holdout_end,
             config=config,
