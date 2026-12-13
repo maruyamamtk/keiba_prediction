@@ -67,6 +67,7 @@
   - netkeiba は 2026-12-05 からヘッドレスChromiumに403を返すため本番では不使用（過去オッズ一括取得スクリプト用に `netkeiba_scraper.py` は残置）
   - 競馬ブック（robots.txt で全面禁止）・極ウマ（会員制）・ZBAT!/keibaodds（JS描画）は取得元にしない（#547 で調査済み）
   - 切り替えは `src/automation/data/odds_sources.py`（BQ保存関数は `netkeiba_scraper.py` のものを再利用）
+  - 発走前のオッズが取れないまま購入の判断に進んだレースが当日3件に達したら、購入の tick が LINE に一度だけ通知する（`odds_freshness.py`・Issue #554）。「朝のまま」は10時ではなく発走時刻と比べて数える（1R は発走が10時前）
 - 通知システム（LINE Messaging API） ✅ 実装済み Issue #25
   - `POST /api/v1/line/webhook`: HMAC-SHA256署名検証 + 「日付 競馬場名 レース番号」形式のメッセージ解析
   - メッセージ1: 予測テーブル（予測順・馬番・馬名・スコア・複勝率・オッズ・期待値）
